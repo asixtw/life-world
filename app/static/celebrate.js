@@ -68,7 +68,7 @@ async function celebrateConfirmation(receipt) {
         return;
       }
       overlay.innerHTML = `
-        ${TodayUI.portrait('happy')}
+        ${TodayUI.portrait('celebrate')}
         <h2 id="celebration-title" class="${world.streak.current === before + 1 ? 'celebration-increment' : ''}">${esc(copy.title)}</h2>
         <p>${esc(copy.detail)}</p>
         <button type="button" class="primary">繼續</button>`;

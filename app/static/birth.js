@@ -23,7 +23,7 @@ window.BirthUI = (() => {
     localStorage.removeItem(hatchKey(owner));
   }
   function eggMarkup(label) {
-    return `<button type="button" class="birth-egg has-art" data-birth-egg aria-label="${label}"><img class="egg-layer egg-rest" data-egg-art src="/static/art/egg-rest.png" alt=""><img class="egg-layer egg-fine" data-egg-art src="/static/art/egg-fine.png" alt=""><img class="egg-layer egg-deep" data-egg-art src="/static/art/egg-deep.png" alt=""><img class="egg-layer egg-open" data-egg-art src="/static/art/egg-open.png" alt=""><span class="birth-crack birth-crack-one" aria-hidden="true"></span><span class="birth-crack birth-crack-two" aria-hidden="true"></span></button>`;
+    return `<button type="button" class="birth-egg has-art" data-birth-egg aria-label="${label}"><img class="egg-layer egg-rest" data-egg-art src="/static/art/design-v1/egg-rest-512.png" alt=""><img class="egg-layer egg-fine" data-egg-art src="/static/art/design-v1/egg-fine-512.png" alt=""><img class="egg-layer egg-deep" data-egg-art src="/static/art/design-v1/egg-deep-512.png" alt=""><img class="egg-layer egg-open" data-egg-art src="/static/art/design-v1/egg-open-512.png" alt=""><span class="birth-crack birth-crack-one" aria-hidden="true"></span><span class="birth-crack birth-crack-two" aria-hidden="true"></span></button>`;
   }
   function homeView(owner,character,message) {
     const status = homeStatus(owner);
@@ -50,6 +50,7 @@ window.BirthUI = (() => {
       if (home) setHomeStatus(owner,'done');
       root.dataset.stage=String(stage);
       status.textContent=['','第一道細裂痕慢慢出現。','裂痕慢慢擴大。','蛋殼慢慢打開，Lumi 就要出現。'][stage];
+      if (stage === 1 || stage === 2) window.WorldAudio?.play(stage === 1 ? 'egg-fine' : 'egg-deep');
       const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const reveal = ()=>{
         if(!root.isConnected)return;

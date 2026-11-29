@@ -245,7 +245,7 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   else if (path === 'profile') html = profileView(params.get('settings')==='1'); // 依目前選項或狀態進入對應處理分支
   else if (path.startsWith('start/')) html = OnboardingUI.view(path);
   else if (path === 'goal-new') html = goalForm(); // 依目前選項或狀態進入對應處理分支
-  else if (path === 'birth') html = BirthUI.view(lumi('welcome')); // 三次明確互動後才揭露既有 Lumi 呈現。
+  else if (path === 'birth') html = BirthUI.view(TodayUI.portrait('happy')); // 三次明確互動後才揭露既有 Lumi 呈現。
   else if (path === 'world') html = await worldView(); // 依目前選項或狀態進入對應處理分支
   else if (path === 'goals') html = await GoalsUI.list(); // 目前挑戰與歷史分區顯示。
   else if (path.startsWith('goal/')) html = await goalView(path.split('/')[1],options.localGoalEdit); // 依目前選項或狀態進入對應處理分支
@@ -472,7 +472,11 @@ function leaveDialog(route) { // 離開前提供保存草稿、繼續編輯或�
 document.addEventListener('click', event => {
   const more = $('#topbar-more');
   if (!more) return;
-  if (event.target.closest('#topbar-more')) {
+  if (event.target.closest('[data-user-guide]')) {
+    $('#user-guide').showModal();
+  } else if (event.target.closest('[data-user-guide-close]')) {
+    $('#user-guide').close();
+  } else if (event.target.closest('#topbar-more')) {
     more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
   } else if (!event.target.closest('#topbar-options, dialog')) {
     // 安裝引導關閉後會把焦點還給選單內的「加到主畫面」。

@@ -29,8 +29,13 @@ def test_first_confirmation_within_eight_clicks(page):
     assert page.evaluate('scrollY') == 0
     expect(page.get_by_text('我是 Lumi。先完成今天第一件事吧。')).to_be_in_viewport(ratio=1)
     expect(page.get_by_text('今天開始第 1 天', exact=True)).to_be_in_viewport(ratio=1)
-    expect(page.locator('.today-lumi')).to_be_in_viewport(ratio=1)
+    room = page.locator('.today-lumi')
+    expect(room).to_be_in_viewport(ratio=1)
+    expect(room.locator('.today-room')).to_have_css('object-fit', 'cover')
+    page.wait_for_function("document.querySelector('.today-room')?.naturalWidth > 0")
     expect(page.get_by_role('heading', name='今天 0/3', exact=True)).to_be_in_viewport(ratio=1)
+    tip = page.get_by_text('點一下完成今天的第一次紀錄', exact=True)
+    expect(tip).to_be_in_viewport(ratio=1)
     habits = page.get_by_role('list', name='我的三個習慣')
     expect(habits.get_by_role('listitem')).to_have_count(3)
     actions = habits.get_by_role('button', name='做完了', exact=True)
@@ -57,6 +62,7 @@ def test_first_confirmation_within_eight_clicks(page):
 
     click('繼續', celebration)
     expect(page).to_have_url(re.compile(r'#world$'))
+    expect(tip).to_have_count(0)
     expect(page.get_by_text('🔥 連續 1 天', exact=True)).to_be_visible()
     expect(habits.get_by_role('listitem').first.get_by_text('✓ 已完成', exact=True)).to_be_visible()
     expect(page.get_by_text('今天做得很好，我也長大了一點。')).to_be_visible()
@@ -80,6 +86,13 @@ def test_mobile_topbar_keeps_settings_and_account_accessible(page):
     expect(sound).to_be_hidden()
     expect(about).to_be_hidden()
     more.click()
+    mobile_guide = topbar.get_by_role('button', name='使用指南')
+    mobile_guide.press('Enter')
+    guide = page.get_by_role('dialog', name='使用指南')
+    expect(guide).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(guide).to_be_hidden()
+    expect(mobile_guide).to_be_focused()
     sound.click()
     expect(topbar.get_by_role('checkbox', name='音效')).to_be_visible()
     expect(topbar.get_by_role('checkbox', name='音樂')).to_be_visible()
@@ -104,6 +117,15 @@ def test_mobile_topbar_keeps_settings_and_account_accessible(page):
     expect(more).to_be_hidden()
     expect(sound).to_be_visible()
     expect(about).to_be_visible()
+    expect(topbar.locator('.guide-mobile')).to_be_hidden()
+    assert topbar.evaluate("(node) => getComputedStyle(node).gridTemplateColumns.split(' ').length") == 5
+    desktop_guide = topbar.get_by_role('button', name='使用指南')
+    if not desktop_guide.is_visible():
+        about.click()
+    desktop_guide.click()
+    expect(guide).to_be_visible()
+    guide.get_by_role('button', name='關閉').click()
+    expect(guide).to_be_hidden()
 
 
 def test_quick_confirm_retry_after_lost_response(page):

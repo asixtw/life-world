@@ -68,7 +68,8 @@
         <button type="button" id="topbar-more" aria-label="更多選項" aria-expanded="false" aria-controls="topbar-options">⋯</button>
         <div id="topbar-options">
           <details id="audio-preferences"><summary>聲音設定</summary></details>
-          <details class="intro-menu"><summary>關於</summary><div class="intro-panel"><button type="button" data-pwa-open>加到主畫面</button><p id="about-google">Google 登入尚未啟用。可先以訪客操作；既有帳號入口供授權測試帳號使用，尚未完成跨裝置 Google 恢復驗收。</p><p>資料儲存於目前連線的服務。訪客尚無帳號恢復保障；請用虛構內容測試。</p></div></details>
+          <button type="button" class="guide-mobile" data-user-guide>使用指南</button>
+          <details class="intro-menu"><summary>關於</summary><div class="intro-panel"><button type="button" class="guide-desktop" data-user-guide>使用指南</button><button type="button" data-pwa-open>加到主畫面</button><p id="about-google">Google 登入尚未啟用。可先以訪客操作；既有帳號入口供授權測試帳號使用，尚未完成跨裝置 Google 恢復驗收。</p><p>資料儲存於目前連線的服務。訪客尚無帳號恢復保障；請用虛構內容測試。</p></div></details>
         </div>
         <span id="public-account-code" hidden aria-hidden="true"></span>
         <button id="account-button" class="avatar" data-action="account" aria-label="帳號設定">○</button>
@@ -79,6 +80,20 @@
       <footer>透過現實中的努力，打造一個屬於自己的世界。<span>你可以暫時離開，這裡永遠歡迎你回來。</span></footer> <!-- 頁尾陪伴文字與底部留白 -->
     </main> <!-- 結束此頁面結構區塊 -->
   </div> <!-- 結束此頁面結構區塊 -->
+  <dialog id="user-guide" aria-labelledby="user-guide-title">
+    <h2 id="user-guide-title">使用指南</h2>
+    <ol>
+      <li>設定一個目標與三個小習慣。</li>
+      <li>每天一鍵打卡，也可以自由記錄其他進度。</li>
+      <li>親自確認紀錄，更新進度並陪 Lumi 一起成長。</li>
+    </ol>
+    <ul>
+      <li><strong>今天</strong>　查看今日習慣並打卡</li>
+      <li><strong>目標</strong>　查看進度與調整安排</li>
+      <li><strong>紀錄</strong>　回顧經歷與草稿</li>
+    </ul>
+    <button type="button" class="secondary" data-user-guide-close>關閉</button>
+  </dialog>
   <dialog id="quick-confirm" aria-labelledby="quick-confirm-title"></dialog>
   <dialog id="celebration" aria-labelledby="celebration-title"></dialog>
   <dialog id="account-dialog" aria-labelledby="account-heading"><div id="account-content"></div><button class="text-button close-dialog" data-action="close-account">關閉</button></dialog> <!-- 帳號與人物編輯共用的原生模態對話框 -->

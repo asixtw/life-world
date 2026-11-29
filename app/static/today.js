@@ -16,15 +16,19 @@ const TodayUI = (() => {
   }
 
   function portrait(mood) {
-    const image = mood === 'happy' ? 'lumi-welcome' : 'lumi-idle';
-    return `<img class="today-portrait" src="/static/art/${image}.png" alt="" width="76" height="76">`;
+    const image = {
+      calm: 'lumi-idle', happy: 'lumi-welcome', missing_you: 'lumi-quiet',
+      celebrate: 'lumi-celebrate',
+    }[mood] || 'lumi-idle';
+    const path = `/static/art/design-v1/${image}`;
+    return `<img class="today-portrait" src="${path}-512.png" srcset="${path}-256.png 1x, ${path}-512.png 2x" alt="" width="144" height="144">`;
   }
 
   function view(world, owner) {
     const {mood = 'calm', message} = world?.lumi || {};
     const character = BirthUI.homeView(owner, portrait(mood),
-      message ? esc(message) : null);
-    const lumiCard = `<section class="card home-lumi today-lumi today-lumi--${esc(mood)}">${character}</section>`;
+      mood === 'missing_you' ? '你可以暫時離開，但你的世界永遠歡迎你回來。' : message ? esc(message) : null);
+    const lumiCard = `<section class="card home-lumi today-lumi today-lumi--${esc(mood)}"><img class="today-room" src="/static/art/room-v1/room-furnished-v1.webp" alt="">${character}</section>`;
     if (!world) return `<div class="today-page">${lumiCard}<section class="card"><p role="alert">暫時無法讀取最新資料，請重試。</p><button type="button" class="primary" data-home-retry>重新讀取</button></section></div>`;
 
     const {streak} = world;
@@ -67,6 +71,8 @@ const TodayUI = (() => {
       </div>
       ${lumiCard}
       <section class="card today-habits"><h1>今天 ${completed(goal, world)}/3</h1>
+        ${rows && !world.experiences?.length && !ids.size && streak.last_record_date === null
+          ? '<p class="today-first-tip">點一下完成今天的第一次紀錄</p>' : ''}
         ${rows ? `<ul role="list" aria-label="我的三個習慣">${rows}</ul>` :
           goal ? '<p>三個習慣資料尚未完整，請進入目標補設定。</p>' : ''}
       </section>

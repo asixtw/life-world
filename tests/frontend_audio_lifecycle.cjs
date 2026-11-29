@@ -15,10 +15,17 @@ function setup(saved = null) {
   let delayed = false, constructorFailure = false;
   const document = {hidden: false, querySelector: () => null,
     addEventListener: (name, listener) => listeners.set(name, listener)};
-  const window = {addEventListener: (name, listener) => pageListeners.set(name, listener)};
+  const frames = new Map();
+  let frameId = 0;
+  const window = {
+    addEventListener: (name, listener) => pageListeners.set(name, listener),
+    requestAnimationFrame: listener => {frames.set(++frameId, listener); return frameId;},
+    cancelAnimationFrame: id => frames.delete(id),
+  };
   class Audio {
     constructor(url) {
       if (constructorFailure) throw new Error('synthetic constructor failure');
+      this.currentTime = 0; this.duration = 20;
       this.src = url; this.paused = true; this.listeners = new Map(); tracks.push(this);
     }
     play() {
@@ -39,6 +46,11 @@ function setup(saved = null) {
   const api = window.WorldAudio;
   api.configure(manifest);
   return {api, tracks, writes, document,
+    frame: now => {
+      const pending = [...frames.values()];
+      frames.clear();
+      for (const listener of pending) listener(now);
+    },
     delay: () => {delayed = true;}, failConstructor: () => {constructorFailure = true;},
     gesture: () => listeners.get('pointerdown')?.({}),
     visibility: hidden => {document.hidden = hidden; listeners.get('visibilitychange')?.();},
@@ -64,7 +76,7 @@ test('音效 pending 後停用，晚到成功不可留下聲音', async () => {
   assert.equal(await result, false); assert.equal(h.tracks[0].paused, true);
 });
 test('音樂 pending 後停用，晚到成功不可留下聲音', async () => {
-  const h = setup(); h.api.set('music', true); h.delay(); const result = h.api.play('login');
+  const h = setup(); h.delay(); h.gesture(); h.api.set('music', true); const result = h.api.play('login');
   h.api.set('music', false); h.tracks[0].paused = false; h.tracks[0].resolve();
   assert.equal(await result, false); assert.equal(h.tracks[0].paused, true);
 });
@@ -108,7 +120,8 @@ test('返回頁面只恢復一條 BGM，重複可見事件不重疊', async () =
 test('新場景 BGM 缺失時停止舊場景，保留無聲退路', async () => {
   const h = setup(); h.api.configure({assets: {login: manifest.assets.login}});
   h.api.set('music', true); h.gesture(); await flush();
-  h.api.route('world'); assert.equal(h.tracks.length, 1); assert.equal(h.tracks[0].paused, true);
+  h.api.route('world'); assert.equal(h.tracks.length, 1);
+  h.frame(0); h.frame(300); assert.equal(h.tracks[0].paused, true);
 });
 test('素材撤銷立即停止已播與 pending 音軌', async () => {
   const h = setup(); h.api.set('sound', true); h.delay(); const result = h.api.play('ui-tap');
@@ -142,4 +155,41 @@ test('成功回執保留去重，偏好儲存不包含 owner 或回執', async (
   h.api.feedback('/drafts/synthetic/confirm', 'POST', {experience_id: 'synthetic-receipt'}, 'synthetic-owner');
   h.api.feedback('/drafts/synthetic/confirm', 'GET', {experience_id: 'different'}, 'synthetic-owner');
   assert.equal(h.tracks.length, 1); assert.deepEqual(h.writes, [{sound: true, music: false}]);
+});
+
+test('核准清單使用 design-v1 音訊且檔案存在', () => {
+  const approved = require('../app/static/audio-approved.json').assets;
+  for (const event of ['ui-tap', 'draft-saved', 'experience-confirmed', 'first-hatch',
+    'goal-completed', 'login', 'goals', 'world']) {
+    assert.equal(approved[event].approved, true);
+    assert.equal(approved[event].url, `/static/audio/${event}-v1.m4a`);
+    assert.ok(fs.existsSync(path.join(__dirname, '../app', approved[event].url)));
+  }
+});
+
+test('循環首尾降音量，淡入期間關閉音樂會釋放音軌', async () => {
+  const h = setup({music: true});
+  assert.equal(await h.api.play('login'), false);
+  h.gesture();
+  await flush();
+  const audio = h.tracks[0];
+  audio.currentTime = 1;
+  h.frame(16);
+  const steady = audio.volume;
+  audio.currentTime = 19.99;
+  h.frame(32);
+  assert.ok(audio.volume < steady);
+  audio.currentTime = 0;
+  h.frame(48);
+  assert.equal(audio.volume, 0);
+  audio.currentTime = .2;
+  h.frame(64);
+  assert.ok(audio.volume > 0 && audio.volume < steady);
+  h.api.set('music', false);
+  h.frame(80);
+  h.frame(380);
+  assert.equal(audio.paused, true);
+  assert.equal(audio.src, '');
+  h.gesture();
+  assert.equal(h.tracks.length, 1);
 });

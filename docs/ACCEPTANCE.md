@@ -1,5 +1,12 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-29 MLP P0 3D 房間、使用指南與音訊
+
+- `LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider --ignore=browser_tests`：844 passed、96 skipped、1 xfailed。
+- 前端單元：`tests/frontend_today.cjs`、`frontend_birth_lifecycle.cjs`、`frontend_audio_lifecycle.cjs`、`frontend_softlife.cjs` 全部通過。
+- Chromium（隔離服務 `127.0.0.1:8001`）：`browser_tests/test_today.py`、`test_onboarding.py`、`test_lw_pwa_baseline.py`、`test_lw_pwa_shell.py` 與 `tests/test_pwa_install.py` 共 34 passed，含 390×844 首屏三個「做完了」、頂欄 ≤48px、3D 房間／目標蛋載入、使用指南與首次提示消失。
+- 21 支寫死日期的舊瀏覽器案例本輪未改動。
+
 ## 2026-11-29 MLP P0 快速確認、手機頂部列與狀態文案
 
 - 原 pytest 命令受沙盒 Unix socket 寫入限制而中止。使用 repo 外既有的 pipe 相容層執行 `PYTHONPATH=/tmp/lw-pytest-wakeup LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider`，844 passed / 0 failed，96 skipped，1 xfailed。

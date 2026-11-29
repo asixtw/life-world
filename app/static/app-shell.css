@@ -35,7 +35,7 @@ footer{width:100%}
   /* 共用桌面的功能入口，展開內容浮在頁首下方以保留首屏空間。 */
   #topbar-options{display:none;position:absolute;top:100%;right:max(14px,env(safe-area-inset-right,0px));z-index:5;width:min(280px,calc(100% - 28px));padding:8px 12px;border:1px solid var(--line);border-radius:14px;background:#fffdf8;box-shadow:0 8px 24px #173b3420}
   #topbar-more[aria-expanded="true"] + #topbar-options{display:block}
-  #topbar-options #audio-preferences[open],#topbar-options .intro-panel{position:static;width:auto;max-width:none;padding:0;border:0;background:transparent;box-shadow:none}
+  #topbar-options .audio-panel,#topbar-options .intro-panel{position:static;width:auto;max-width:none;padding:0;border:0;background:transparent;box-shadow:none}
   #topbar-options summary{display:flex;align-items:center;min-height:44px;padding:8px 12px;font-size:14px}
   #app.content{min-height:calc(100vh - var(--shell-header) - env(safe-area-inset-top,0px));min-height:calc(100svh - var(--shell-header) - env(safe-area-inset-top,0px))}
 }
@@ -64,3 +64,18 @@ footer{width:100%}
 .start-flow .primary:disabled {opacity:.55;}
 .start-habit {padding-bottom:12px;}
 .start-habit summary {cursor:pointer;min-height:44px;display:flex;align-items:center;text-decoration:underline;}
+
+#topbar-options .guide-mobile { display: none; }
+#user-guide { width: min(calc(100% - 2rem), 28rem); }
+@media (max-width: 760px) {
+  #topbar-options .guide-desktop { display: none; }
+  #topbar-options .guide-mobile {
+    display: block;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: 14px;
+  }
+}

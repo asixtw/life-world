@@ -64,7 +64,22 @@ const home = today.view({
 }, 'owner-1');
 assert.match(home, /今天 2\/3/);
 assert.match(home, /today-lumi--missing_you/);
-assert.match(home, /好幾天沒見了，我在這裡等你。記一筆就好。/);
+assert.match(home, /你可以暫時離開，但你的世界永遠歡迎你回來。/);
+assert.match(home, /\/static\/art\/room-v1\/room-furnished-v1[.]webp/);
+assert.match(home, /\/static\/art\/design-v1\/lumi-quiet-512[.]png/);
+assert.match(today.portrait('calm'), /lumi-idle-512[.]png/);
+assert.match(today.portrait('happy'), /lumi-welcome-512[.]png/);
+assert.match(today.portrait('celebrate'), /lumi-celebrate-512[.]png/);
+const firstVisit = {
+  ...world,
+  goals: [{...goal, status: 'active', actions: goal.actions.map(action => ({...action, target: '4'}))}],
+  streak: {current: 0, last_record_date: null, repairable_dates: []},
+  today_done_action_ids: [],
+  experiences: [],
+};
+const firstTip = /點一下完成今天的第一次紀錄/;
+assert.match(today.view(firstVisit, 'owner-1'), firstTip);
+assert.doesNotMatch(today.view({...firstVisit, experiences: world.experiences}, 'owner-1'), firstTip);
 assert.match(home, /data-quick-action="b"/);
 assert.equal([...home.matchAll(/✓ 已完成/g)].length, 2);
 assert.match(home, /12\/1 沒有紀錄。3 天內補記，可以保住 4 天連續。/);

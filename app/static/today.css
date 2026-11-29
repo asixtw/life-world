@@ -21,24 +21,49 @@
 }
 .today-done { font-weight: 700; }
 .today-page .today-lumi {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: .75rem;
-  min-height: 0;
-  background: #fff9ed;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .25rem;
+  min-height: 180px;
+  background: #f2ead7;
 }
-.today-page .today-lumi--happy { background: #fff1d6; }
-.today-page .today-lumi--missing_you { background: #f2effb; }
-.today-lumi .hero-copy { flex: 1; min-width: 0; width: auto; padding: 0; }
+.today-room {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 72%;
+  z-index: -1;
+}
+.today-lumi .hero-copy {
+  width: auto;
+  padding: .4rem .6rem;
+  background: #fffaf0eb;
+  border-radius: .75rem;
+}
 .today-lumi h2, .today-lumi p, .today-repair p { margin: 0; }
 .today-lumi h2 { font-size: 1.1rem; }
-.today-portrait { object-fit: contain; flex: none; }
-.today-lumi .hero-copy p { font-size: 1rem; }
-.today-lumi [data-home-birth] { display: grid; justify-items: center; text-align: center; gap: .5rem; }
+.today-portrait { object-fit: contain; }
+.today-lumi .today-portrait, .today-lumi .birth-egg {
+  filter: drop-shadow(0 6px 5px #46301e55);
+}
+.today-lumi [data-home-birth] { display: contents; }
+.today-lumi [data-home-birth]:has([data-birth-lumi][hidden]) .hero-copy {
+  grid-column: 1 / -1;
+  justify-self: center;
+  text-align: center;
+}
+.today-lumi [data-home-birth]:has([data-birth-lumi][hidden]) h2 { display: none; }
 .today-lumi .birth-scene { min-height: 0; padding: 0; }
-.today-lumi .birth-scene:has([data-birth-lumi]:not([hidden])) { width: 76px; height: 76px; }
-.today-lumi .birth-egg { width: 112px; height: 112px; min-height: 0; margin: 0; }
+.today-lumi .birth-scene:has([data-birth-lumi][hidden]) {
+  position: absolute;
+  inset: 0 0 32px;
+}
+.today-lumi [data-birth-lumi] { position: static; }
+.today-lumi .birth-egg { width: 128px; height: 128px; min-height: 0; margin: 0; }
+.today-first-tip { margin: 0; font-size: .8125rem; color: var(--muted); }
 .today-habits h1 { font-size: 1.35rem; margin: 0 0 .25rem; }
 .today-habits ul { list-style: none; padding: 0; margin: 0; }
 .today-page .today-row {
