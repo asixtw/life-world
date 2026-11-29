@@ -87,6 +87,6 @@ def test_manual_media_text_returns_to_text_tab_without_provider_call(page):
 def test_anonymous_login_form_does_not_enter_person_supplement_scope(page):
     """真人入口不能靠API預置身分才沒有例外；此案例不送登入或新增資料。"""
     errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
-    page.goto(BASE);page.get_by_role('link',name='我已經有帳號',exact=True).click()
+    page.goto(BASE);from intro_support import dismiss_intro;dismiss_intro(page);page.get_by_role('link',name='我已經有帳號',exact=True).click()
     page.locator('#username').fill('synthetic_entry');page.locator('#password').fill('synthetic-entry-not-submitted')
     assert errors==[]

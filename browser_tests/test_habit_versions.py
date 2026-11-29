@@ -13,6 +13,8 @@ def test_habit_edit_cancel_failure_and_save(page, width, tmp_path):
     page.on('pageerror', lambda error: errors.append(str(error)))
     # 舊測試 helper 會寫截圖；本案例只用 API 準備資料，實際驗證修改介面。
     page.goto(BASE)
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
     page.get_by_role('button', name='開始我的目標').click()
     expect(page.locator('#start-form')).to_be_visible()
     page.evaluate("location.hash = 'profile'")

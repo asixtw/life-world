@@ -68,7 +68,8 @@ def create_goal(page, title):  # 逐步確認目標與三個習慣。
 
 def onboarding(page):  # 以真實瀏覽器完成首次旅程並檢查 Lumi 出現時機
     page.goto(BASE)  # 開啟隔離測試網站的指定頁面
-    expect(page.get_by_role('heading', name='一次專心完成一個目標')).to_be_visible()  # 等待並核對目前畫面狀態
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
     # 歡迎頁共用Lumi插畫已核准；它不代表訪客已孵化自己的寵物。
     expect(page.locator('.hero .lumi')).to_have_count(1)
     page.get_by_role('button', name='開始我的目標').click()  # 依使用者動線點擊畫面入口

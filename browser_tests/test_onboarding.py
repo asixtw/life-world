@@ -13,7 +13,8 @@ def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
     page.set_viewport_size({'width': width, 'height': 844})
     page.emulate_media(reduced_motion=reduced)
     page.goto(BASE)
-    expect(page.get_by_role('heading', name='一次專心完成一個目標')).to_be_visible()
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
     page.get_by_role('link', name='我已經有帳號').click()
     expect(page.locator('#login-form')).to_be_visible()
     page.get_by_role('button', name='關閉', exact=True).click()
@@ -147,6 +148,8 @@ def test_weekly_example_schedules_only_monday_wednesday_friday(page):
     page.set_viewport_size({'width': 390, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
     page.goto(BASE)
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
     for label in ('開始我的目標', '每週運動 3 次', '下一步', '30 天', '就這樣開始'):
         page.get_by_role('button', name=label, exact=True).click()
     expect(page).to_have_url(re.compile(r'#world$'))

@@ -22,7 +22,7 @@
   }
   function render(kind){
     const url=location.origin+'/',ios=kind==='ios';
-    dialog.innerHTML=`<div class="pwa-head"><img src="/static/art/mobile-web-v1/icon-192.png" width="56" height="56" alt="Life World 圖示"><div><p>把你的世界，放在手邊。</p><h2 id="pwa-title">${kind==='installed'?'已從主畫面開啟':'加入主畫面'}</h2></div><button type="button" class="text-button" data-pwa-close aria-label="關閉安裝說明">✕</button></div><div class="pwa-body">${steps(kind)}${kind==='installed'?'':`<details><summary>其他裝置／瀏覽器的做法</summary><div class="pwa-choices"><button type="button" class="secondary" data-pwa-kind="ios">iPhone／iPad</button><button type="button" class="secondary" data-pwa-kind="android">Android</button><button type="button" class="secondary" data-pwa-kind="inapp">IG／FB 內開啟</button></div></details><label for="pwa-url">網站網址</label><input id="pwa-url" readonly value="${escape(url)}"><button type="button" class="text-button" data-pwa-copy>複製網址</button><p class="pwa-warning">仍是訪客？切換瀏覽器前，請先確認帳號選單是否可保存世界。尚未開放保存時，先留在原瀏覽器；新瀏覽器或主畫面 App 可能需要重新登入，訪客資料不會自動轉移。</p>`}<p class="pwa-note">不需要 App Store 下載。使用與保存仍需要網路；加入主畫面不代表離線可用。</p><p data-pwa-status role="status" aria-live="polite"></p></div><div class="pwa-footer"><button type="button" class="secondary" data-pwa-close>稍後再說</button><button type="button" class="primary pwa-primary" data-pwa-close>知道了</button></div>`;
+    dialog.innerHTML=`<div class="pwa-head"><img src="/static/art/mobile-web-v1/icon-192.png" width="56" height="56" alt="Life World 圖示"><div><p>把你的世界，放在手邊。</p><h2 id="pwa-title">${kind==='installed'?'已從主畫面開啟':'加入主畫面'}</h2></div><button type="button" class="text-button" data-pwa-close aria-label="關閉安裝說明">✕</button></div><div class="pwa-body">${steps(kind)}${kind==='installed'?'':`<details><summary>其他裝置／瀏覽器的做法</summary><div class="pwa-choices"><button type="button" class="secondary" data-pwa-kind="ios">iPhone／iPad</button><button type="button" class="secondary" data-pwa-kind="android">Android</button><button type="button" class="secondary" data-pwa-kind="inapp">IG／FB 內開啟</button></div></details><label for="pwa-url">網站網址</label><input id="pwa-url" readonly value="${escape(url)}"><button type="button" class="text-button" data-pwa-copy>複製網址</button><p class="pwa-warning">仍是訪客？切換瀏覽器前，請先確認帳號選單是否可保存世界。尚未開放保存時，先留在原瀏覽器；新瀏覽器或主畫面 App 可能需要重新登入，訪客資料不會自動轉移。</p>`}<p class="pwa-note">不需要 App Store 下載。使用與保存仍需要網路；加入主畫面不代表離線可用。</p><p data-pwa-status role="status" aria-live="polite"></p></div><div class="pwa-footer"><button type="button" class="secondary" data-pwa-later>稍後再說</button><button type="button" class="primary pwa-primary" data-pwa-close>知道了</button></div>`;
   }
   function open(button){
     // 不在四步輸入途中自動彈窗，也不關閉既有帳號／人工核對視窗。
@@ -36,7 +36,7 @@
   document.addEventListener('click',async event=>{
     const b=event.target.closest('[data-pwa-open],[data-pwa-close],[data-pwa-kind],[data-pwa-prompt],[data-pwa-copy],[data-pwa-later]');if(!b)return;
     if(b.hasAttribute('data-pwa-open')){open(b);return;}
-    if(b.hasAttribute('data-pwa-later')){try{localStorage.setItem(key,'later');}catch{}hideNudges();return;}
+    if(b.hasAttribute('data-pwa-later')){try{localStorage.setItem(key,'later');}catch{}hideNudges();dialog?.close();return;}
     if(b.hasAttribute('data-pwa-close')){dialog?.close();return;}
     if(b.dataset.pwaKind){render(b.dataset.pwaKind);dialog.querySelector('h2').setAttribute('tabindex','-1');dialog.querySelector('h2').focus();return;}
     if(b.hasAttribute('data-pwa-copy')){
@@ -54,5 +54,6 @@
     }
   });
   document.addEventListener('lifeworld:intro-finished',refresh);
+  document.addEventListener('lifeworld:guide-rendered',refresh);
   refresh();
 })();

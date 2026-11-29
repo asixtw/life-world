@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="/static/relationships.css"> <!-- 載入共用或人物流程樣式 -->
   <link rel="stylesheet" href="/static/connections.css"> <!-- 載入故事探索與底部來源抽屜樣式 -->
   <link rel="stylesheet" href="/static/goals.css"> <!-- 載入單一挑戰與日期編輯樣式。 -->
+  <link rel="stylesheet" href="/static/product-guide.css">
   <script src="/static/person_details.js" defer></script>
   <script src="/static/persons.js" defer></script>
   <script src="/static/relationships.js" defer></script> <!-- 延後執行，先載入人物模組再啟動 App -->
@@ -47,6 +48,8 @@
   <script src="/static/today.js" defer></script>
   <script src="/static/celebrate.js" defer></script>
   <script src="/static/onboarding-metrics.js" defer></script>
+  <script src="/static/intro-preference.js" defer></script>
+  <script src="/static/product-guide.js" defer></script>
   <script src="/static/app.js" defer></script> <!-- 先載入各模組再啟動 App。 -->
   <link rel="stylesheet" href="/static/birth.css">
   <link rel="stylesheet" href="/static/softlife.css"> <!-- 僅接入視覺主題，保留 PR26 的路由、表單及資料行為。 -->
@@ -66,11 +69,12 @@
     <main> <!-- 宣告頁面主要內容區域 -->
       <header class="topbar">
         <span class="breadcrumb">我的小小宇宙 <span>／</span> <b id="page-label">歡迎</b></span>
+        <button type="button" id="sound-toggle" aria-label="開啟音效" aria-pressed="false" title="音效關閉">🔇</button>
         <button type="button" id="topbar-more" aria-label="更多選項" aria-expanded="false" aria-controls="topbar-options">⋯</button>
         <div id="topbar-options">
           <details id="audio-preferences"><summary>聲音設定</summary></details>
           <button type="button" class="guide-mobile" data-user-guide>使用指南</button>
-          <details class="intro-menu"><summary>關於</summary><div class="intro-panel"><button type="button" class="guide-desktop" data-user-guide>使用指南</button><button type="button" data-pwa-open>加到主畫面</button><p id="about-google">Google 登入尚未啟用。可先以訪客操作；既有帳號入口供授權測試帳號使用，尚未完成跨裝置 Google 恢復驗收。</p><p>資料儲存於目前連線的服務。訪客尚無帳號恢復保障；請用虛構內容測試。</p></div></details>
+          <details class="intro-menu"><summary>關於</summary><div class="intro-panel"><button type="button" data-guide-open="intro">認識 Life World</button><button type="button" data-guide-open="tutorial">使用教學</button><button type="button" class="guide-desktop" data-user-guide>使用指南</button><button type="button" data-pwa-open>加到主畫面</button><p id="about-google">Google 登入尚未啟用。可先以訪客操作；既有帳號入口供授權測試帳號使用，尚未完成跨裝置 Google 恢復驗收。</p><p>資料儲存於目前連線的服務。訪客尚無帳號恢復保障；請用虛構內容測試。</p></div></details>
         </div>
         <span id="public-account-code" hidden aria-hidden="true"></span>
         <button id="account-button" class="avatar" data-action="account" aria-label="帳號設定">○</button>

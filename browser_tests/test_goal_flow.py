@@ -8,6 +8,8 @@ from test_journey import BASE, page  # 使用隔離 Chromium 視窗。
 
 def begin(page):  # 首次引導到目標命名。
     page.goto(BASE)  # 使用隔離服務。
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
     page.get_by_role('button', name='開始我的目標').click()  # 建立訪客。
     expect(page.locator('#start-form')).to_be_visible()
     page.evaluate("location.hash = 'profile'")

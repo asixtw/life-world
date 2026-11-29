@@ -169,7 +169,9 @@ def test_two_new_people_full_basic_loop_logout_login_partial_adoption(page,width
     page.locator('[data-experience-review]').click();expect(page.locator('#review-form')).to_be_visible();draft_id=page.evaluate('state.draft.id')
     assert len(page.request.get(BASE+'/api/state').json()['people'])==1
     page.get_by_role('button',name='保存核對草稿並離開',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
-    page.locator('#account-button').click();page.get_by_role('button',name='登出',exact=True).click();expect(page.get_by_role('heading',name='一次專心完成一個目標')).to_be_visible()
+    page.locator('#account-button').click();page.get_by_role('button',name='登出',exact=True).click()
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
     page.get_by_role('link', name='我已經有帳號', exact=True).click();page.locator('#username').fill(me['username']);page.locator('#password').fill('synthetic-browser-password-2026');page.locator('#login-form button.primary').click();expect(page.locator('.today-habits')).to_be_visible()
     assert page.request.get(BASE+'/api/auth/me').json()['owner_id']==me['owner_id']
     page.goto(BASE+'/#review/'+draft_id);page.reload();expect(page.locator('#review-form')).to_be_visible()

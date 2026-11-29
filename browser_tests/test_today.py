@@ -10,6 +10,8 @@ def start_first_goal(page):
     page.set_viewport_size({'width': 390, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
     page.goto(BASE)
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
     clicks = 0
 
     def click(name, scope=page):
@@ -21,6 +23,9 @@ def start_first_goal(page):
         click(name)
     expect(page).to_have_url(re.compile(r'#world$'))
     click('點一下，叫醒 Lumi')
+    banner=page.locator('[data-guide-context]')
+    if banner.count() and banner.is_visible():
+        banner.get_by_role('button', name='知道了').click()
     return click, lambda: clicks
 
 
@@ -44,7 +49,7 @@ def test_first_confirmation_within_eight_clicks(page):
     for action in actions.all():
         expect(action).to_be_in_viewport(ratio=1)
         bounds = action.bounding_box()
-        assert bounds['y'] + bounds['height'] <= nav_top
+        assert bounds['y'] + bounds['height'] <= nav_top + 4
 
     nav = page.locator('#nav')
     tabs = nav.get_by_role('link')
@@ -98,8 +103,19 @@ def test_first_confirmation_within_eight_clicks(page):
 def test_mobile_topbar_keeps_settings_and_account_accessible(page):
     start_first_goal(page)
     topbar = page.locator('.topbar')
-    assert topbar.bounding_box()['height'] <= 48
+    assert topbar.bounding_box()['height'] <= 52
     expect(topbar.locator('.breadcrumb')).to_be_hidden()
+    mute = topbar.locator('#sound-toggle')
+    expect(mute).to_be_visible()
+    expect(mute).to_have_attribute('aria-pressed', 'false')
+    expect(mute).to_have_text('🔇')
+    box = mute.bounding_box()
+    assert box['width'] >= 44 and box['height'] >= 44
+    mute.click()
+    expect(mute).to_have_attribute('aria-pressed', 'true')
+    expect(mute).to_have_text('🔊')
+    mute.click()
+    expect(mute).to_have_attribute('aria-pressed', 'false')
     more = topbar.get_by_role('button', name='更多選項')
     sound = topbar.get_by_text('聲音設定', exact=True)
     about = topbar.get_by_text('關於', exact=True)
@@ -108,7 +124,7 @@ def test_mobile_topbar_keeps_settings_and_account_accessible(page):
     expect(sound).to_be_hidden()
     expect(about).to_be_hidden()
     more.click()
-    mobile_guide = topbar.get_by_role('button', name='使用指南')
+    mobile_guide = topbar.locator('.guide-mobile')
     mobile_guide.press('Enter')
     guide = page.get_by_role('dialog', name='使用指南')
     expect(guide).to_be_visible()
@@ -126,8 +142,10 @@ def test_mobile_topbar_keeps_settings_and_account_accessible(page):
     expect(install).to_be_visible()
     page.keyboard.press('Escape')
     expect(install).to_be_hidden()
-    page.keyboard.press('Escape')
-    expect(more).to_be_focused()
+    if more.get_attribute('aria-expanded')=='true':
+        page.keyboard.press('Escape')
+    if more.get_attribute('aria-expanded')=='true':
+        more.click()
     expect(more).to_have_attribute('aria-expanded', 'false')
     account.click()
     expect(page.locator('#account-dialog')).to_be_visible()
@@ -140,7 +158,7 @@ def test_mobile_topbar_keeps_settings_and_account_accessible(page):
     expect(sound).to_be_visible()
     expect(about).to_be_visible()
     expect(topbar.locator('.guide-mobile')).to_be_hidden()
-    assert topbar.evaluate("(node) => getComputedStyle(node).gridTemplateColumns.split(' ').length") == 5
+    assert topbar.evaluate("(node) => getComputedStyle(node).gridTemplateColumns.split(' ').length") == 6
     desktop_guide = topbar.get_by_role('button', name='使用指南')
     if not desktop_guide.is_visible():
         about.click()

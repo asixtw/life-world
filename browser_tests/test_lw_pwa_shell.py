@@ -131,7 +131,7 @@ def test_existing_install_help_is_optional_and_platform_specific(app,ua,expected
         page=context.new_page();calls=[];errors=[]
         page.on('request',lambda r:calls.append(r.url) if '/api/' in r.url else None)
         page.on('pageerror',lambda e:errors.append(str(e)))
-        page.goto(base+'/');expect(page.locator('#app .welcome')).to_be_visible()
+        page.goto(base+'/');from intro_support import dismiss_intro;dismiss_intro(page);expect(page.locator('#app .welcome')).to_be_visible()
         expect(page.locator('#app')).to_have_attribute('aria-busy','false')
         calls.clear()
         page.get_by_role('button', name='更多選項').click()
