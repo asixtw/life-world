@@ -13,6 +13,7 @@ import json
 import queue
 import ssl
 import threading
+import time
 
 import pg8000.dbapi as driver
 
@@ -111,6 +112,49 @@ def translated_error(exc):
     return DomainError(503, 'database_unavailable', '資料服務暫時不可用，請保留內容並沿用原提交代碼重試。')
 
 
+def retryable_connect_error(exc):
+    """冷啟動／網路逾時可重試；認證與權限錯誤立即失敗，避免鎖死帳號。"""
+    if isinstance(exc, (TimeoutError, ConnectionError, OSError, BrokenPipeError)):
+        return True
+    info = exc.args[0] if exc.args and isinstance(exc.args[0], dict) else {}
+    state = str(info.get('C', '') or '')
+    if state in ('28P01', '28000', '3D000', '26712', '42501'):
+        return False
+    message = ' '.join(str(part).lower() for part in exc.args)
+    if any(token in message for token in ('password', 'authentication', 'permission denied', 'ssl')):
+        # 密碼／TLS 設定錯誤重試沒有幫助。
+        if 'starting up' not in message and 'timeout' not in message and 'temporarily' not in message:
+            return False
+    if any(token in message for token in ('timed out', 'timeout', 'starting up', 'connection refused',
+                                          'temporarily unavailable', 'compute is not available',
+                                          'connection reset', 'server closed the connection')):
+        return True
+    return isinstance(exc, (driver.InterfaceError, driver.OperationalError))
+
+
+def stale_checkout_error(exc):
+    """取出池內連線並開始交易時，這類錯誤代表連線已斷，應丟棄並重連。"""
+    return isinstance(exc, (driver.Error, OSError, EOFError, BrokenPipeError, TimeoutError, ConnectionError))
+
+
+def stale_connection_error(exc):
+    """交易進行中的連線／介面錯誤；SQL 衝突不可因此把健康連線丟棄。"""
+    if isinstance(exc, (OSError, EOFError, BrokenPipeError, TimeoutError, ConnectionError)):
+        return True
+    if isinstance(exc, (driver.InterfaceError, driver.OperationalError)):
+        return True
+    if isinstance(exc, driver.Error):
+        message = ' '.join(str(part).lower() for part in exc.args)
+        tokens = ('connection', 'closed', 'broken pipe', 'eof', 'timed out', 'timeout',
+                  'reset', 'not available', 'starting up', 'terminated', 'server closed')
+        if any(token in message for token in tokens):
+            info = exc.args[0] if exc.args and isinstance(exc.args[0], dict) else {}
+            state = str(info.get('C', '') or '')
+            if state not in ('23505', '40001', '40P01', '55P03', '57014', '42501'):
+                return True
+    return False
+
+
 class PostgresDatabase:
     backend = 'postgresql'
 
@@ -124,15 +168,75 @@ class PostgresDatabase:
         self._connector_factory = connector_factory
         self._closed = False
 
+    def _connect_tcp(self):
+        """遠端主機（含 Neon）在計算叢集從零喚醒時重試；認證失敗不重試。"""
+        s = self.settings
+        local = s.db_host in ('127.0.0.1', 'localhost', '::1')
+        ssl_context = False if s.pg_tls == 'disable' or (local and s.pg_tls == 'auto') else ssl.create_default_context()
+        attempts = max(1, int(s.connect_attempts))
+        last = None
+        for index in range(attempts):
+            try:
+                return driver.connect(user=s.db_user, password=s.db_password,
+                                      database=s.db_name, host=s.db_host, port=s.db_port,
+                                      ssl_context=ssl_context, timeout=s.connect_timeout,
+                                      application_name='lifeworld-api')
+            except Exception as exc:
+                last = exc
+                if not retryable_connect_error(exc) or index == attempts - 1:
+                    raise
+                time.sleep(min(2 ** index, 8))
+        raise last
+
+    def _discard(self, raw):
+        """關閉已失效連線；清理錯誤不得覆蓋原本的交易／連線錯誤。"""
+        if raw is None:
+            return
+        try:
+            raw.close()
+        except Exception:
+            pass
+
+    def _put_available(self, raw):
+        self._available.put((raw, time.monotonic()))
+
+    def _take_available(self):
+        """取出未過期的池內連線；閒置過久者關閉後略過，避免沿用 Neon 休眠後的死連線。"""
+        while True:
+            try:
+                item = self._available.get_nowait()
+            except queue.Empty:
+                return None
+            raw, last_used = item
+            idle_limit = getattr(self.settings, 'pool_idle_evict_seconds', 180)
+            if time.monotonic() - last_used >= idle_limit:
+                self._discard(raw)
+                continue
+            return raw
+
+    def _open_for_request(self):
+        try:
+            return self._open()
+        except Exception:
+            # ADC／網路／TLS／版本錯誤也不把 provider detail 傳給呼叫端。
+            raise DomainError(503, 'database_unavailable', '資料服務連線尚未就緒。') from None
+
+    def _begin(self, raw, write, owner):
+        c = Connection(raw)
+        if write:
+            c.execute('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
+            namespace = self.settings.db_schema + '\0' + (owner or 'identity')
+            key = int.from_bytes(hashlib.sha256(namespace.encode()).digest()[:8], 'big', signed=True)
+            c.execute('SELECT pg_advisory_xact_lock(?)', (key,))
+        else:
+            c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        return c
+
     def _open(self):
         """TCP 僅是明確模式；cloud_sql 只在首次取連線時才取得 ADC。"""
         s = self.settings
         if s.connection_mode == 'tcp':
-            local = s.db_host in ('127.0.0.1', 'localhost', '::1')
-            raw = driver.connect(user=s.db_user, password=s.db_password,
-                                 database=s.db_name, host=s.db_host, port=s.db_port,
-                                 ssl_context=False if s.pg_tls == 'disable' or (local and s.pg_tls == 'auto') else ssl.create_default_context(),
-                                 timeout=s.pool_timeout, application_name='lifeworld-api')
+            raw = self._connect_tcp()
         else:
             with self._mutex:
                 # shutdown 後不得再建立 Connector；與 close 共用同一判定鎖。
@@ -204,26 +308,27 @@ class PostgresDatabase:
         try:
             if self._closed:
                 raise DomainError(503, 'database_unavailable', '資料服務已關閉。')
-            try:
-                raw = self._available.get_nowait()
-            except queue.Empty:
-                try:
-                    raw = self._open()
-                except Exception:
-                    # ADC／網路／TLS／版本錯誤也不把 provider detail 傳給呼叫端。
-                    raise DomainError(503, 'database_unavailable', '資料服務連線尚未就緒。') from None
+            pooled = self._take_available()
+            from_pool = pooled is not None
+            raw = pooled if from_pool else self._open_for_request()
             # 開連線可能阻塞；回來後重新確認是否仍接受新交易。
             with self._mutex:
                 if self._closed:
                     raise DomainError(503, 'database_unavailable', '資料服務已關閉。')
-            c = Connection(raw)
-            if write:
-                c.execute('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
-                namespace = self.settings.db_schema + '\0' + (owner or 'identity')
-                key = int.from_bytes(hashlib.sha256(namespace.encode()).digest()[:8], 'big', signed=True)
-                c.execute('SELECT pg_advisory_xact_lock(?)', (key,))
-            else:
-                c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+            try:
+                c = self._begin(raw, write, owner)
+            except Exception as exc:
+                if from_pool and stale_checkout_error(exc):
+                    # Neon 休眠後池內連線已死：絕不可歸還，改開新連線再開始交易。
+                    dead, raw = raw, None
+                    self._discard(dead)
+                    raw = self._open_for_request()
+                    with self._mutex:
+                        if self._closed:
+                            raise DomainError(503, 'database_unavailable', '資料服務已關閉。')
+                    c = self._begin(raw, write, owner)
+                else:
+                    raise
             yield c
             raw.commit()
         except BaseException as exc:
@@ -231,6 +336,8 @@ class PostgresDatabase:
                 try:
                     raw.rollback()
                 except Exception:
+                    reusable = False
+                if stale_connection_error(exc):
                     reusable = False
             if isinstance(exc, driver.Error):
                 raise translated_error(exc) from None
@@ -242,8 +349,9 @@ class PostgresDatabase:
                     with self._mutex:
                         returned = reusable and not self._closed
                         if returned:
-                            self._available.put(raw)
+                            self._put_available(raw)
                     # driver 清理可能阻塞或回呼；不可持有 pool 鎖。
+                    # close 例外仍須在歸還名額後傳出，避免清理失敗被吞掉。
                     if not returned:
                         raw.close()
             finally:
@@ -268,9 +376,10 @@ class PostgresDatabase:
             pending = []
             while True:
                 try:
-                    pending.append(self._available.get_nowait())
+                    item = self._available.get_nowait()
                 except queue.Empty:
                     break
+                pending.append(item[0] if isinstance(item, tuple) else item)
             if self._connector is not None and self._connector_openers == 0:
                 pending.append(self._connector)
                 # 在鎖內移交清理責任，重複／並行 close 不得重領同一資源。
