@@ -28,6 +28,7 @@ def test_review_summary_tasks_survive_save_reload_and_confirm(page,width):
     expect(page.locator('#summary')).to_have_value('再次修改的摘要')
     ART.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(ART/f'{width}-saved-review-roundtrip.png'),full_page=True)
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     state=page.request.get(BASE+'/api/state').json()
     assert len(state['experiences'])==len(state['tasks'])==len(state['rewards']['events'])==1
@@ -106,6 +107,7 @@ def test_two_person_review_candidates_are_checked_independently_before_confirm(p
         assert not page.request.get(BASE+'/api/state').json()['experiences']
         page.unroute('**/api/drafts/'+d['id']+'/confirm')
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     state=page.request.get(BASE+'/api/state').json();new=next(p for p in state['people'] if p['name']=='小明')
     a=page.request.get(BASE+'/api/people/'+person['id']+'/overview').json()['facts']
@@ -131,6 +133,7 @@ def test_raw_candidate_recheck_and_missing_evidence_do_not_guess_or_write_early(
     assert not page.request.get(BASE+'/api/people/'+person['id']+'/overview').json()['facts']['interests']
     page.locator('#story-reviewed').check()
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     assert page.request.get(BASE+'/api/people/'+person['id']+'/overview').json()['facts']['interests'][0]['value']=='閱讀'
 
@@ -189,6 +192,7 @@ def test_step3_manual_supplement_to_review_confirm_without_seeded_candidates(pag
     for key in ['existing:'+person['id'],'pending:'+new_ref]:
         page.locator('[data-experience-preview="'+key+'"]').click();page.locator('[data-candidate-select]').check();page.get_by_role('button',name='完成檢視',exact=True).click()
     page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     page.wait_for_function("()=>!document.querySelector('#review-form') || !!document.querySelector('#notice .error-message')")
     assert page.locator('#review-form').count()==0,page.locator('#notice').inner_text()
     state=page.request.get(BASE+'/api/state').json();new=next(p for p in state['people'] if p['name']=='小明')
@@ -208,7 +212,7 @@ def test_step3_unadded_input_is_protected_and_local_draft_restores_both_stages(p
     row.get_by_role('button',name='加入資訊',exact=True).click()
     row.locator('summary').first.click();row.locator('[data-supplement-input=dimension]').select_option('food');row.locator('[data-supplement-input=value]').fill('未完成的偏好輸入')
     page.locator('#nav').get_by_role('link',name='今天',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
-    expect(page.locator('#world-relationships')).to_be_visible()
+    expect(page.locator('.today-habits')).to_be_visible()
     other=page.context.new_page()
     try:
         other.goto(BASE+'/#record');expect(other.locator('#raw-text')).to_have_value('沒有AI的手動記錄。')

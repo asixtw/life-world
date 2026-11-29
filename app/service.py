@@ -443,10 +443,31 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
                 'SELECT * FROM experiences WHERE owner_id=? ORDER BY occurred_at DESC,id', (owner,)
             )]
             streak = calculate_streak(user['timezone'], today, experiences)
+            zone = ZoneInfo(user['timezone'])
+            experience_by_id = {item['id']: item for item in experiences}
+            today_ids = set()
+            for item in experiences:
+                item['contributions'] = []
+                if datetime.fromisoformat(item['occurred_at']).astimezone(zone).date() == today:
+                    today_ids.add(item['id'])
+            # 讀回正式採計的數量，避免用送出內容或進度差值推算本次結果。
+            today_done_action_ids = set()
+            for row in c.execute(
+                'SELECT experience_id, action_id, quantity FROM contributions '
+                'WHERE owner_id=? ORDER BY action_id, id', (owner,),
+            ):
+                experience_id, action_id = row['experience_id'], row['action_id']
+                if experience_id not in experience_by_id:
+                    continue
+                experience_by_id[experience_id]['contributions'].append({
+                    'action_id': action_id, 'quantity': format_decimal(Decimal(row['quantity'])),
+                })
+                if experience_id in today_ids:
+                    today_done_action_ids.add(action_id)
             lumi = {'hatched': True, 'hatched_at': user['hatched_at'], 'care_state': 'neutral',
                     **lumi_mood(today, streak['last_record_date'])}
             return {'user': public_user, 'lumi': lumi, 'streak': streak,
-                    'goals': goals, 'people': people,
+                    'goals': goals, 'people': people, 'today_done_action_ids': sorted(today_done_action_ids),
                     'drafts': [self._draft(c, owner, r['id']) for r in c.execute("SELECT id FROM drafts WHERE owner_id=? AND status='draft' ORDER BY updated_at DESC,id", (owner,)).fetchall()],
                     'experiences': experiences,
                     'tasks': [dict(r) for r in c.execute('SELECT * FROM tasks WHERE owner_id=? ORDER BY id', (owner,))],

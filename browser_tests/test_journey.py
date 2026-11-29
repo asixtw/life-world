@@ -60,7 +60,7 @@ def onboarding(page):  # 以真實瀏覽器完成首次旅程並檢查 Lumi 出�
     for _ in range(3):  # 每次動畫結束後才可進入下一階段。
         page.locator('[data-birth-egg]').click()
     page.get_by_role('link', name='進入我的世界').click()  # 依使用者動線點擊畫面入口
-    expect(page.get_by_role('heading', name='測試小光，歡迎回來。')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
 
 
 def new_record(page):  # 經由紀錄主分頁進入新經歷表單
@@ -112,6 +112,8 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     page.locator('#summary').fill('由我確認的四分之一小時練習。')  # 填入此步驟的虛構表單內容
     page.locator('#followups').fill('明天再練習')  # 填入此步驟的虛構表單內容
     page.get_by_role('button', name='我已核對，確認保存').click()  # 依使用者動線點擊畫面入口
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_text('由我確認的四分之一小時練習。', exact=True)).to_be_visible()  # 等待並核對目前畫面狀態
     world = page.request.get(BASE + '/api/state').json()  # 透過實際測試用戶端操作 API 並保留回應
     assert world['rewards']['total'] == 1  # 核對積分帳本符合本案例預期
@@ -138,12 +140,12 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     expect(page.get_by_role('heading', name='下一次見面的練習')).to_be_visible()  # 等待並核對目前畫面狀態
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == 1  # 核對積分帳本符合本案例預期
     page.locator('#nav').get_by_role('link', name='今天', exact=True).click()  # 依使用者動線點擊畫面入口
-    expect(page.get_by_role('heading', name='測試小光，歡迎回來。')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
     expect(page.locator('#toast')).not_to_have_class('visible')  # 等待並核對目前畫面狀態
     ARTIFACTS.mkdir(parents=True, exist_ok=True)  # 執行此模組的共用工具操作
     page.screenshot(path=str(ARTIFACTS / 'desktop-world.png'), full_page=True)  # 保存畫面供原圖資訊層級比對
     page.set_viewport_size({'width':390,'height':844})  # 切換驗收用手機或桌面視窗尺寸
-    expect(page.get_by_role('heading', name='測試小光，歡迎回來。')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')  # 斷言真實瀏覽器完成升級旅程並保留所選目標與貢獻的預期結果
     page.screenshot(path=str(ARTIFACTS / 'mobile-world.png'), full_page=True)  # 保存畫面供原圖資訊層級比對
     assert errors == []  # 斷言真實瀏覽器完成升級旅程並保留所選目標與貢獻的預期結果
@@ -166,6 +168,7 @@ def test_out_of_period_credit_shows_error_and_can_save_without_credit(page):
     assert page.request.get(BASE + '/api/state').json()['experiences'] == []
     page.locator('#quantity-' + action_id).fill('')
     page.get_by_role('button', name='我已核對，確認保存').click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     state = page.request.get(BASE + '/api/state').json()
     assert len(state['experiences']) == 1
@@ -195,7 +198,7 @@ def test_saved_draft_survives_refresh_and_logout_login(page):  # 驗證：瀏覽
     page.locator('#username').fill(username)  # 填入此步驟的虛構表單內容
     page.locator('#password').fill('return-password-2026')  # 填入此步驟的虛構表單內容
     page.locator('#login-form').get_by_role('button', name='登入我的世界', exact=True).click()  # 依使用者動線點擊畫面入口
-    expect(page.get_by_role('heading', name='測試小光，歡迎回來。')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
     page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()  # 依使用者動線點擊畫面入口
     page.get_by_role('link', name='繼續核對').click()  # 依使用者動線點擊畫面入口
     expect(page.locator('.raw-source')).to_have_text('先保存，稍後再確認。')  # 等待並核對目前畫面狀態

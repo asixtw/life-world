@@ -1,5 +1,11 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-29 MLP P0 今天、快速確認與慶祝
+
+- `/state` 依帳號時區回讀已採計的習慣與實際數量，已驗證跨日、帳號隔離、草稿和待採計不計入習慣完成數。
+- `LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider` 受沙盒 Unix socket 寫入限制而逾時。改用儲存庫外的暫存 asyncio pipe 相容層執行相同套件，844 passed / 0 failed，96 skipped，1 xfailed。PG18 實機 NOT RUN。
+- `PYTHONPATH=tests .venv/bin/python -m pytest browser_tests --collect-only -q -p no:cacheprovider` 收集 366 項。Chromium 操作 NOT RUN。新增 390×844 首屏、首次確認 ≤8 次點擊、減少動態效果、重整不重播及確認回應遺失後冪等重送案例。人物案例驗證三分頁及直接開啟 `#people`。
+
 ## 2026-11-29 MLP P0 首次使用與主導覽
 
 `LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider` 套用 repo 外暫存的 asyncio pipe 相容層後為 841 passed、0 failed、96 skipped、1 xfailed。原命令受沙盒的 Unix socket 寫入限制卡住。Chromium 手機／桌面兩案例在啟動時各出現 1 個環境 ERROR，瀏覽器操作 NOT RUN。PG18 實機驗證 NOT RUN。

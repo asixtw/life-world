@@ -91,6 +91,7 @@ def test_attachment_transcript_review_refresh_and_confirm(page, width, tmp_path)
     expect(page.get_by_text('虛構測試.png', exact=True)).to_be_visible()
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == before
     page.get_by_role('button', name='我已核對，確認保存', exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] > before
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')

@@ -19,7 +19,7 @@ def streak(today, records):
 def test_no_records():
     assert streak(10, []) == {
         'current': 0, 'best': 0, 'freezes_left': 2, 'today_done': False,
-        'last_record_date': None, 'repairable_dates': [],
+        'last_record_date': None, 'repairable_dates': [], 'repairable_streaks': {},
     }
 
 
@@ -86,3 +86,4 @@ def test_repairable_dates_exclude_frozen_days_and_repairs_that_do_not_hold():
     result = streak(6, [record(1)])
     # 4 日即使補回，5 日仍會使連續歸零。補 5 日能重啟連續紀錄。
     assert result['repairable_dates'] == ['2026-11-05']
+    assert result['repairable_streaks'] == {'2026-11-05': 1}

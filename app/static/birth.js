@@ -25,13 +25,13 @@ window.BirthUI = (() => {
   function eggMarkup(label) {
     return `<button type="button" class="birth-egg has-art" data-birth-egg aria-label="${label}"><img class="egg-layer egg-rest" data-egg-art src="/static/art/egg-rest.png" alt=""><img class="egg-layer egg-fine" data-egg-art src="/static/art/egg-fine.png" alt=""><img class="egg-layer egg-deep" data-egg-art src="/static/art/egg-deep.png" alt=""><img class="egg-layer egg-open" data-egg-art src="/static/art/egg-open.png" alt=""><span class="birth-crack birth-crack-one" aria-hidden="true"></span><span class="birth-crack birth-crack-two" aria-hidden="true"></span></button>`;
   }
-  function homeView(owner,character,hasRecord) {
+  function homeView(owner,character,hasRecord,message) {
     const status = homeStatus(owner);
     if (status === 'pending') {
-      return `<div data-birth data-home-birth data-stage="0"><div class="hero-copy"><h2>Lumi</h2><p data-birth-status tabindex="-1" role="status">${homePrompt}</p></div>
+      return `<div data-birth data-home-birth data-stage="0"><div class="hero-copy"><h2>Lumi</h2><p data-birth-status tabindex="-1" role="status">${homePrompt}</p>${message?`<p>${message}</p>`:''}</div>
         <div class="birth-scene">${eggMarkup(homePrompt)}<div data-birth-lumi hidden>${character}</div></div></div>`;
     }
-    return `<div class="hero-copy"><h2>Lumi</h2><p>${status==='done'&&!hasRecord?homeIntro:'照自己的步調，慢慢前進。'}</p></div>${character}`;
+    return `<div class="hero-copy"><h2>Lumi</h2><p>${status==='done'&&!hasRecord?homeIntro:message||'照自己的步調，慢慢前進。'}</p>${status==='done'&&!hasRecord&&message?`<p>${message}</p>`:''}</div>${character}`;
   }
   function view(character) {
     return `<div class="narrow" data-birth data-stage="0"><section class="hero"><div class="hero-copy"><div class="eyebrow">A NEW BEGINNING</div><h1>目標蛋誕生了。</h1><p>每次輕觸，讓裂痕慢慢展開；第三次，迎接 Lumi。</p><p data-birth-status role="status" aria-live="polite">準備好了，就輕觸目標蛋。</p><a href="#world" class="primary" data-birth-enter hidden>進入我的世界 →</a></div><div class="birth-scene">${eggMarkup(labels[0])}<div data-birth-lumi hidden>${character}</div></div></section></div>`;

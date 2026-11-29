@@ -31,7 +31,9 @@ def test_goal_period_early_warning_and_explicit_omit_keeps_values(page,width):
  page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('目標活動數量');expect(quantity).to_have_value('0.5')
  page.get_by_role('button',name='保留經歷但不計入目標',exact=True).click();expect(page.locator('#goal-id')).to_have_value('');expect(page.locator('[data-goal-retained]')).to_contain_text('0.5')
  page.locator('#goal-id').select_option(goal['id']);expect(quantity).to_have_value('0.5');quantity.fill('0');page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('人物關聯')
- page.locator('[data-experience-prev]').click();page.get_by_role('button',name='保留經歷但不計入目標',exact=True).click();page.locator('[data-experience-next]').click();page.locator('[data-experience-review]').click();page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+ page.locator('[data-experience-prev]').click();page.get_by_role('button',name='保留經歷但不計入目標',exact=True).click();page.locator('[data-experience-next]').click();page.locator('[data-experience-review]').click();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+ page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+ expect(page.locator('#review-form')).to_have_count(0)
  state=page.request.get(BASE+'/api/state').json();assert len(state['experiences'])==len(state['rewards']['events'])==1;assert state['experiences'][0]['goal_id'] is None;assert state['goals'][0]['actions'][0]['progress']=='0'
 
 @pytest.mark.parametrize('month,day,year,valid',[('0','1','',False),('13','1','',False),('1','0','',False),('1','32','',False),('2','29','',True),('2','29','2024',True),('2','29','2023',False),('4','31','',False),('1','','',False),('','','',False)])
@@ -60,7 +62,9 @@ def test_api_validation_path_readable_retry_unknown_year_leap_day(page):
  person,h=seed(page);card=choose_existing(page,person);card.locator('[data-supplement-input=dimension]').select_option('birthday');card.locator('[data-supplement-input=birth_month]').fill('2');card.locator('[data-supplement-input=birth_day]').fill('29');supplement_source(card);card.locator('[data-supplement-input=source_kind]').select_option('manual');card.get_by_role('button',name='加入資訊',exact=True).click()
  page.route('**/api/experiences/drafts',lambda r:r.fulfill(status=422,json={'error':{'code':'validation_error','message':'請檢查欄位內容與格式。','fields':['review.birthday_candidates.0.value.birth_day']}}))
  page.locator('[data-experience-review]').click();expect(page.locator('#notice')).to_contain_text('生日日期');expect(page.locator('#notice')).not_to_contain_text('review.');expect(card).to_contain_text('2 月 29 日');assert page.request.get(BASE+'/api/state').json()['drafts']==[]
- page.unroute('**/api/experiences/drafts');page.locator('[data-experience-review]').click();page.locator('[data-experience-preview="existing:'+person['id']+'"]').click();page.locator('[data-basic-select]').check();page.get_by_role('button',name='完成檢視',exact=True).click();page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+ page.unroute('**/api/experiences/drafts');page.locator('[data-experience-review]').click();page.locator('[data-experience-preview="existing:'+person['id']+'"]').click();page.locator('[data-basic-select]').check();page.get_by_role('button',name='完成檢視',exact=True).click();page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+ page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+ expect(page.locator('#review-form')).to_have_count(0)
  b=page.request.get(BASE+'/api/people/'+person['id']+'/details').json()['birthday'];assert (b['birth_year'],b['birth_month'],b['birth_day'])==(None,2,29)
 
 
@@ -69,7 +73,9 @@ def test_backend_range_rejection_guides_step2_and_preserves_summary(page):
  r=page.request.post(BASE+'/api/experiences/drafts',headers=h,data={'raw_text':'繞過前端仍有伺服器日期防線。','occurred_at':'2026-10-26T04:00:00Z','goal_id':goal['id'],'contributions':[{'action_id':a['id'],'quantity':'0.5'}]});assert r.ok,r.text();d=r.json()
  page.goto(BASE+'/#review/'+d['id']);page.reload();page.locator('#summary').fill('保留人工修改的摘要');page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#notice')).to_contain_text('不在目標挑戰期間');assert page.request.get(BASE+'/api/state').json()['experiences']==[]
  page.get_by_role('button',name='返回第二步修正目標與數量',exact=True).click();expect(page.locator('#experience-step-title')).to_have_text('目標活動數量');expect(page.locator('[data-quantity-input]').first).to_have_value('0.5');page.get_by_role('button',name='保留經歷但不計入目標',exact=True).click();page.locator('[data-experience-next]').click();page.locator('[data-experience-review]').click();expect(page.locator('#summary')).to_have_value('保留人工修改的摘要')
- page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0);s=page.request.get(BASE+'/api/state').json();assert len(s['experiences'])==len(s['rewards']['events'])==1 and s['goals'][0]['actions'][0]['progress']=='0'
+ page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+ page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+ expect(page.locator('#review-form')).to_have_count(0);s=page.request.get(BASE+'/api/state').json();assert len(s['experiences'])==len(s['rewards']['events'])==1 and s['goals'][0]['actions'][0]['progress']=='0'
 
 
 def test_goal_switch_reload_and_date_change_revalidate(page):

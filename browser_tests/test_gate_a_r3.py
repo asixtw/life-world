@@ -52,7 +52,9 @@ def test_count_default_and_partial_amount_keep_exact_contribution(page,width):
     page.locator('[data-quantity-up="'+action['id']+'"]').click();expect(quantity).to_have_value('1.5')
     quantity.fill('0.000001');assert quantity.evaluate('(n)=>n.checkValidity()')
     page.locator('[data-experience-next]').click();page.locator('[data-experience-review]').click();expect(page.locator('#review-form')).to_be_visible()
-    page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     after=page.request.get(BASE+'/api/state').json()
     assert after['goals'][0]['actions'][0]['progress']=='0.000001'
     assert len(after['experiences'])==len(after['rewards']['events'])==1
@@ -83,6 +85,8 @@ def test_person_rows_and_information_states_are_owner_targeted(page,width):
     page.get_by_role('button',name='＋ 新增人物',exact=True).click();pending=page.locator('[data-pending-target]');pending.locator('[data-target-name]').fill('R3新人物');pending.locator('[data-target-role]').select_option('mention');pending.locator('[data-target-start]').select_option(str('這次有兩位人物小安閱讀，也提到R3新人物。'.index('R3新人物')))
     page.locator('[data-experience-review]').click();expect(page.locator('#review-form')).to_be_visible();expect(page.locator('[data-review-candidate-status]')).to_contain_text('待你確認')
     page.locator('[data-experience-preview="existing:'+person['id']+'"]').click();page.locator('[data-candidate-select]').check();page.get_by_role('button',name='完成檢視',exact=True).click();page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0);expect(page.locator('#app')).to_contain_text('已確認並保存')
     assert page.request.get(BASE+'/api/people/'+person['id']+'/overview').json()['facts']['interests'][0]['value']=='桌遊'
     assert page.request.get(BASE+'/api/people/'+other['id']+'/overview').json()['facts']['interests']==[]

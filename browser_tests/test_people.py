@@ -37,7 +37,7 @@ def seed(page):  # 建立隔離的虛構人物、目標、經歷與來源資料
     page.request.post(BASE + '/api/people/' + p['id'] + '/connections', headers=headers, data={'request_id':'connection',
         'other_person_id':other['id'],'label':'共同參與創業交流會','source_experience_ids':[receipts[0]['experience_id']]})  # 透過實際測試用戶端操作 API 並保留回應
     page.reload()  # 執行此模組的共用工具操作
-    expect(page.get_by_role('heading',name='測試小光，歡迎回來。')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
     return p, other, goal  # 回傳後續測試步驟所需資料
 
 
@@ -60,11 +60,10 @@ def test_original_people_flow_views_sources_and_context(page, width):  # 驗證�
     errors=[]; page.on('pageerror',lambda e: errors.append(str(e)))  # 準備瀏覽器執行期間捕獲的 JavaScript 錯誤
     p, other, goal = seed(page)  # 建立隔離的虛構人物、目標、經歷與來源資料
     page.set_viewport_size({'width':width,'height':844 if width==390 else 1050})  # 切換驗收用手機或桌面視窗尺寸
-    assert page.locator('#nav a').count() == 4  # 斷言手機與桌面還原人物動線、來源及返回上下文的預期結果
-    expect(page.get_by_role('heading',name='旅途中遇見的人')).to_be_visible()  # 等待並核對目前畫面狀態
-    expect(page.locator('#world-relationships')).not_to_contain_text('林先生')  # 等待並核對目前畫面狀態
-    shot(page, f'people-{width}-world.png')  # 保存目前畫面的驗收截圖
-    page.evaluate("location.hash = 'people'")  # 依使用者動線點擊畫面入口
+    expect(page.locator('#nav a')).to_have_count(3)
+    expect(page.locator('#world-relationships')).to_have_count(0)
+    shot(page, f'people-{width}-world.png')
+    page.goto(BASE + '/#people')
     expect(page.locator('#connections-explorer')).to_be_visible()  # 交會已依最新決策取代星圖
     page.get_by_role('tab',name='收藏冊',exact=True).click()  # 人物管理仍由收藏冊進入
     expect(page.get_by_role('heading',name='我的人際關係')).to_be_visible()  # 原人物資訊架構保持可用

@@ -17,5 +17,7 @@ def test_person_hint_needs_matching_person_and_explicit_confirmation(page):
     page.locator('[data-action="apply-person-hint"]').click();expect(page.locator('[name="fact_value_food"]')).to_have_value('不吃辣');expect(page.locator('[name="fact_selected_food"]')).not_to_be_checked()
     assert not page.request.get(BASE+'/api/people/'+person['id']+'/overview').json()['facts']['food']
     page.locator('[name="fact_selected_food"]').check();page.locator('[data-action="apply-candidate"]').click()
-    page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     facts=page.request.get(BASE+'/api/people/'+person['id']+'/overview').json()['facts']['food'];assert facts[0]['value']=='不吃辣' and facts[0]['sources']

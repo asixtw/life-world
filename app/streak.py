@@ -17,6 +17,7 @@ class StreakState(TypedDict):
     today_done: bool
     last_record_date: Optional[str]
     repairable_dates: list[str]
+    repairable_streaks: dict[str, int]
 
 
 def _replay(
@@ -68,7 +69,7 @@ def calculate_streak(
             completed.add(occurred)
 
     current, best, freezes, frozen_days = _replay(completed, today)
-    repairable = []
+    repairable: dict[str, int] = {}
     # 首次完成才開始追蹤漏記，因此更早的日期不提示補回。
     if completed:
         first, end = min(completed).toordinal(), today.toordinal()
@@ -79,7 +80,7 @@ def calculate_streak(
             # 逐日假設補回，只有能提高目前連續天數的日期才有補回提示。
             repaired_current, _, _, _ = _replay(completed | {day}, today)
             if repaired_current > current:
-                repairable.append(day.isoformat())
+                repairable[day.isoformat()] = repaired_current
 
     return {
         'current': current,
@@ -87,7 +88,8 @@ def calculate_streak(
         'freezes_left': freezes,
         'today_done': today in completed,
         'last_record_date': last_record.isoformat() if last_record is not None else None,
-        'repairable_dates': repairable,
+        'repairable_dates': list(repairable),
+        'repairable_streaks': repairable,
     }
 
 

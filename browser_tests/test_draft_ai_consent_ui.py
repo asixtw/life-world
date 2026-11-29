@@ -44,6 +44,7 @@ def test_manual_default_first_consent_cancel_and_reuse_keep_candidate_editable(p
     assert page.request.get(BASE+'/api/ai/usage').json()['calls']==2
     page.locator('#summary').fill('人工確認前再修改')
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     state=page.request.get(BASE+'/api/state').json();assert state['experiences'][0]['summary']=='人工確認前再修改' and len(state['rewards']['events'])==1
 
@@ -74,6 +75,7 @@ def test_provider_failure_preserves_manual_and_failure_receipts(page):
     usage=page.request.get(BASE+'/api/ai/usage').json();assert usage['calls']==2 and usage['reserved_microusd']==200
     page.locator('[name=draft_ai_mode][value=manual]').check()
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     assert page.request.get(BASE+'/api/state').json()['experiences'][0]['summary']=='失敗時保留的人工摘要'
 

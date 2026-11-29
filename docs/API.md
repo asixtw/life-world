@@ -69,7 +69,7 @@
 | POST | `/auth/claim` | guest 以本機帳號密碼升級，不改 owner |
 | POST | `/auth/login` | 本機帳號登入；訪客衝突需顯式處理 |
 | POST | `/auth/logout` | 撤銷 session |
-| GET | `/state` | 同一資料庫快照的世界資料 |
+| GET | `/state` | 世界資料。`today_done_action_ids` 依帳號時區列出今日已採計的習慣；`experiences[].contributions` 列出每筆經歷已採計的十進位數量；`streak.repairable_streaks` 列出各漏記日補回後的連續天數 |
 | POST | `/goals` | 確認建立目標、三行動與首次 Lumi |
 | GET | `/goals/{id}` | 目標、Decimal 累計及佐證清單 |
 | GET | `/goals/{id}/calendar` | 依目標固定時區與實際日期查詢安排，參數見 v0.4 契約 |

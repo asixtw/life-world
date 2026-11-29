@@ -109,6 +109,7 @@ def test_saved_multi_person_draft_roundtrip_and_confirm_do_not_drop_targets(page
     read=page.request.get(BASE+'/api/drafts/'+d['id']).json();assert read['story']['pending_people']==pending
     assert len(page.request.get(BASE+'/api/state').json()['people'])==1
     page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     world=page.request.get(BASE+'/api/state').json()
     assert len(world['people'])==3 and len(world['experiences'])==1
@@ -138,6 +139,7 @@ def test_manual_summary_survives_return_and_requires_review_when_raw_changes(pag
         expect(page.locator('#summary')).to_have_value('這是我手動整理的摘要。')
     else:expect(review).to_have_count(0)
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     result=page.request.get(BASE+'/api/state').json()['experiences']
     assert len(result)==1 and result[0]['summary']=='這是我手動整理的摘要。'
@@ -189,7 +191,9 @@ def test_two_pending_people_can_be_added_with_independent_roles_before_confirm(p
     expect(rows).to_have_count(2)
     assert len(page.request.get(BASE+'/api/state').json()['people'])==1
     page.unroute('**/api/drafts/*/confirm')
-    page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     world=page.request.get(BASE+'/api/state').json();assert len(world['people'])==3 and len(world['experiences'])==1
     for name,count in [('小安',1),('小明',0)]:
         person=next(x for x in world['people'] if x['name']==name)
@@ -206,7 +210,7 @@ def test_partial_multi_person_local_draft_survives_leaving_and_new_page(page,rel
     refs=page.locator('[data-pending-target]').evaluate_all('(rows)=>rows.map(r=>r.dataset.clientRef)')
     if not related:page.locator('#include-story').uncheck()
     page.locator('#nav').get_by_role('link',name='今天',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
-    expect(page.locator('#world-relationships')).to_be_visible()
+    expect(page.locator('.today-habits')).to_be_visible()
     restored=page.context.new_page()
     try:
         restored.goto(BASE+'/#record');expect(restored.locator('#raw-text')).to_have_value('尚未完成的人物草稿。')
@@ -314,7 +318,9 @@ def test_person_review_is_unique_and_resets_only_after_relationship_change(page,
         page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
         assert not page.request.get(BASE+'/api/state').json()['experiences']
         checkbox.check()
-    page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     assert page.request.get(BASE+'/api/people/'+p['id']+'/overview').json()['stats']['interactions']==(0 if change_role else 1)
 
 
@@ -326,6 +332,8 @@ def test_new_draft_revision_keeps_edited_goal_quantity_in_summary_and_confirm(pa
     page.locator('[name="quantity-'+action['id']+'"]').fill('0.75');page.locator('[data-experience-next]').click();page.locator('[data-experience-review]').click()
     expect(page.locator('#experience-review-overview')).to_contain_text('0.75')
     expect(page.locator('[name="quantity-'+action['id']+'"]')).to_have_value('0.75')
-    page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     after=page.request.get(BASE+'/api/state').json()
     assert after['goals'][0]['actions'][0]['progress']=='0.75' and len(after['rewards']['events'])==1

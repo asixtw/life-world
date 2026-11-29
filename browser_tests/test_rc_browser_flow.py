@@ -12,7 +12,7 @@ def test_rc_goal_ai_review_progress_reward_reload(page,width):
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     onboarding(page)
     goal=page.request.get(BASE+'/api/state').json()['goals'][0]
-    page.get_by_role('link',name='記錄新經歷',exact=True).click()
+    page.get_by_role('link',name='記錄其他進度',exact=True).click()
     page.locator('#raw-text').fill('合成測試：今天閱讀15分鐘，整理一個重點。')
     set_occurred(page,'2026-10-27T10:00')
     page.locator('#goal-id').select_option(goal['id'])
@@ -41,10 +41,12 @@ def test_rc_goal_ai_review_progress_reward_reload(page,width):
         page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
     response=confirmation.value;assert response.status==201
     receipt=response.json();body=response.request.post_data_json
-    expect(page.locator('#toast')).to_contain_text('已確認保存')
+    expect(page.locator('#celebration')).to_be_visible()
     # 原request_id與內容重送，直接走正式API交易去重。
     replay=page.evaluate("async x=>api(x.path,{method:'POST',body:x.body})",{'path':response.url.split('/api')[1],'body':body})
     assert replay==receipt
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     page.reload()
     expect(page.get_by_text('由測試者人工修改並確認的閱讀摘要。',exact=True)).to_be_visible()
     saved=page.request.get(BASE+'/api/state').json()
@@ -53,6 +55,6 @@ def test_rc_goal_ai_review_progress_reward_reload(page,width):
     assert saved['goals'][0]['actions'][0]['progress']=='0.5'
     page.locator('#nav').get_by_role('link',name='今天',exact=True).click()
     expect(page.get_by_role('heading',name='Lumi',exact=True)).to_be_visible()
-    expect(page.get_by_text('照自己的步調，慢慢前進。',exact=True)).to_be_visible()
+    expect(page.locator('.today-lumi')).to_contain_text(saved['lumi']['message'])
     expect(page.locator('#app-loading')).to_be_hidden()
     assert not errors,errors

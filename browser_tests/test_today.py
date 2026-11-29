@@ -1,0 +1,96 @@
+"""驗證 390×844 訪客首次快速確認及慶祝；使用隔離本機服務。"""
+import re
+
+from playwright.sync_api import expect
+
+from test_journey import BASE, page
+
+
+def start_first_goal(page):
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.emulate_media(reduced_motion='reduce')
+    page.goto(BASE)
+    clicks = 0
+
+    def click(name, scope=page):
+        nonlocal clicks
+        scope.get_by_role('button', name=name, exact=True).click()
+        clicks += 1
+
+    for name in ('開始我的目標', '多益 800', '下一步', '30 天', '就這樣開始'):
+        click(name)
+    expect(page).to_have_url(re.compile(r'#world$'))
+    click('點一下，叫醒 Lumi')
+    return click, lambda: clicks
+
+
+def test_first_confirmation_within_eight_clicks(page):
+    click, clicks = start_first_goal(page)
+    assert page.evaluate('scrollY') == 0
+    expect(page.get_by_text('今天也一起完成一件事吧。')).to_be_in_viewport(ratio=1)
+    expect(page.get_by_text('🔥 連續 0 天', exact=True)).to_be_in_viewport(ratio=1)
+    habits = page.get_by_role('list', name='我的三個習慣')
+    expect(habits.get_by_role('listitem')).to_have_count(3)
+    for row in habits.get_by_role('listitem').all():
+        expect(row.get_by_role('button', name='做完了')).to_be_in_viewport(ratio=1)
+
+    writes = []
+    page.on('request', lambda req: writes.append(req.url) if req.method == 'POST' else None)
+    click('做完了', habits.get_by_role('listitem').first)
+    sheet = page.get_by_role('dialog', name='背 20 個單字，做完了？')
+    expect(sheet.get_by_role('spinbutton')).to_have_value('1')
+    expect(sheet.get_by_placeholder('想記一句話嗎？（選填）')).to_be_visible()
+    click('確認', sheet)
+    assert clicks() <= 8
+    celebration = page.get_by_role('dialog', name='第一天！')
+    expect(celebration.get_by_text('背 20 個單字 +1 · 今天 1/3', exact=True)).to_be_visible()
+    assert celebration.get_by_role('heading').evaluate('(node) => getComputedStyle(node).animationName') == 'none'
+    assert len(writes) == 2 and writes[0].endswith('/api/experiences/drafts')
+    assert re.search(r'/api/drafts/[^/]+/confirm$', writes[1])
+
+    click('繼續', celebration)
+    expect(page).to_have_url(re.compile(r'#world$'))
+    expect(page.get_by_text('🔥 連續 1 天', exact=True)).to_be_visible()
+    expect(habits.get_by_role('listitem').first.get_by_text('✓ 已完成', exact=True)).to_be_visible()
+    expect(page.get_by_text('今天做得很好，我也長大了一點。')).to_be_visible()
+    page.reload()
+    expect(page.get_by_role('heading', name='今天 1/3')).to_be_visible()
+    expect(celebration).not_to_be_visible()
+    world = page.request.get(BASE + '/api/state').json()
+    assert len(world['experiences']) == len(world['rewards']['events']) == 1
+
+
+
+def test_quick_confirm_retry_after_lost_response(page):
+    click, _ = start_first_goal(page)
+    click('做完了', page.get_by_role('list', name='我的三個習慣').get_by_role('listitem').first)
+    sheet = page.get_by_role('dialog', name='背 20 個單字，做完了？')
+    sheet.get_by_role('spinbutton').fill('0.25')
+    note = sheet.get_by_placeholder('想記一句話嗎？（選填）')
+    note.fill('今天先複習四分之一')
+    confirmations, drafts = [], []
+    page.on('request', lambda req: drafts.append(req.url)
+            if req.method == 'POST' and req.url.endswith('/api/experiences/drafts') else None)
+
+    def lose_first_response(route):
+        confirmations.append(route.request.post_data_json)
+        response = route.fetch()
+        assert response.status == 201
+        if len(confirmations) == 1:
+            route.abort()
+        else:
+            route.fulfill(response=response)
+
+    page.route('**/api/drafts/*/confirm', lose_first_response)
+    click('確認', sheet)
+    expect(sheet.get_by_role('alert')).to_contain_text('目前無法連線')
+    expect(note).to_have_value('今天先複習四分之一')
+    expect(sheet.get_by_role('spinbutton')).to_have_value('0.25')
+    expect(page.locator('#celebration')).not_to_be_visible()
+    click('確認', sheet)
+    expect(page.locator('#celebration')).to_contain_text('背 20 個單字 +0.25 · 今天 1/3')
+    assert len(drafts) == 1
+    assert len(confirmations) == 2 and confirmations[0] == confirmations[1]
+    world = page.request.get(BASE + '/api/state').json()
+    assert len(world['experiences']) == len(world['rewards']['events']) == 1
+    assert world['goals'][0]['actions'][0]['progress'] == '0.25'

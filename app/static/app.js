@@ -163,20 +163,9 @@ function profileView(settings) {
 }
 
 function goalForm() { return GoalsUI.form(); } // 分步設定三個習慣與日期。
-// 依目標生命週期選擇操作；資料不完整只降級呈現，不推斷正式狀態。
-function homeGoalPanel(w,failed=false) {
-  if(failed)return '<section class="card home-goal"><h2>目前挑戰</h2><p role="alert">暫時無法讀取最新資料，請重試。</p><button type="button" class="primary" data-home-retry>重新讀取</button></section>';
-  const goals=w.goals.filter(GoalsUI.open);
-  if(goals.length>1)return `<section class="card home-goal"><h2>請先整理目前挑戰</h2><p>有多個尚未結束的目標，請逐一檢視。</p>${link('goals','整理目標','primary')}</section>`;
-  const g=goals[0];
-  if(!g)return `<section class="card home-goal"><h2>讓故事有個起點</h2><p>先選一個方向，再設定三個重要習慣。</p>${link('goal-new','建立新目標','primary')}${link('goals','目標旅程','text-button')}</section>`;
-  const vm=mapHomeHabitOverview(g),review=g.status==='awaiting_review',setup=g.status==='needs_setup';
-  return `<section class="card home-goal"><span class="tag">${esc(GoalsUI.labels[g.status]||g.status)}</span><h2>${esc(g.title)}</h2><p>${esc(g.outcome||'')}</p><h3>我的三個習慣</h3>${vm.items.length?renderHomeHabitRows(vm,(id,body)=>`<a class="home-habit-row" href="#goal/${esc(g.id)}">${body}</a>`):'<p>三個習慣資料尚未完整，請進入目標補設定。</p>'}<p class="muted">排程代表打算做；投入以確認的經歷為準。</p><div class="button-row">${review||setup?link('goal/'+g.id,review?'查看並回顧':'補齊目標設定','primary'):link('record?goal='+g.id,'記錄新經歷','primary')}${review?link('record?goal='+g.id,'記錄新經歷','text-button'):''}${link('goal/'+g.id,'查看目前挑戰','text-button')}</div></section>`;
-}
-async function worldView() {
-  // 首頁直接使用同次 /state 快照，不為摘要額外載入完整 Dashboard。
-  const failed=!!state.worldReadError,w=failed?null:state.world;
-  return heading(`${state.me.name}，歡迎回來。`,'每一段投入，都值得被留下。')+`<div class="home-overview"><section class="hero home-lumi">${BirthUI.homeView(state.me.owner_id,lumi(),!!w?.streak?.last_record_date)}<img class="world-cabinet" src="/static/art/cabinet.png" alt="" aria-hidden="true"><img class="world-plant" src="/static/art/plant.png" alt="" aria-hidden="true"></section>${homeGoalPanel(w,failed)}</div>`+(w?ConnectionsUI.worldMini()+`<section class="card space-top"><h2>待辦與下一步</h2>${w.tasks.length?w.tasks.map(t=>`<label class="check-line"><input type="checkbox" data-task="${esc(t.id)}" ${t.done?'checked':''}>${esc(t.title)}</label>`).join(''):empty('確認經歷時，可以留下想做的下一步。')}${w.drafts.length?`<p>有 ${w.drafts.length} 份未確認草稿。${link('history','繼續上次的記錄','text-button')}</p>`:''}${link('people?view=cards','人物劇場','text-button')}<p class="muted">選擇人物後進入私人小劇場。</p></section>`:'');
+function worldView() {
+  // 首頁直接使用同次 /state 快照。
+  return TodayUI.view(state.worldReadError ? null : state.world, state.me.owner_id);
 }
 
 function personField(selected = null) { // 產生選填人物欄位與訪客升級入口
@@ -196,9 +185,12 @@ function recordView() { // 產生原始經歷表單並帶入人物與目標上�
   const goal = state.world.goals.find(g => g.id === goalId); // 讀取目前選定目標及其行動資料
   const actionContext=!d&&goal?.actions.find(a=>a.id===params.get('action'));
   const requestedDate=params.get('date');
+  const repairDate = params.get('repair');
+  const defaultTime = !d && state.world.streak?.repairable_dates.includes(repairDate)
+    ? repairDate + 'T12:00' : localInput(d?.occurred_at || state.me.server_now);
   const calendarDate=!d&&actionContext&&/^\d{4}-\d{2}-\d{2}$/.test(requestedDate||'')&&requestedDate>=goal.start_date&&requestedDate<=goal.deadline&&requestedDate<=goal.today?requestedDate:null;
   const personId = d ? d.person_id : params.get('person'); // 保留來源人物的識別碼
-  return `<div class="narrow">${heading('記錄這一刻。','先留下真實經過，目標和人物稍後再補。')}<form id="record-form" class="card" ${calendarDate?'data-calendar-zone="'+esc(goal.schedule_timezone)+'"':''}><div class="step-label"><span class="step-dot">1</span>原始紀錄 → 人工核對 → 正式保存</div><div class="field"><label for="raw-text">發生了什麼？</label><textarea id="raw-text" name="raw_text" maxlength="20000" required placeholder="用自己的話記下真實經過…">${esc(d?.raw_text || '')}</textarea></div>${state.me.status==='guest'?'<p class="small muted">訪客使用文字記錄；登入後可使用拍照／影像與語音。</p>':'<div id="media-panel"></div>'}${calendarDate?`<div class="field"><label for="calendar-date">實際發生日期 · ${esc(goal.schedule_timezone)}</label><input id="calendar-date" name="calendar_date" type="date" required value="${esc(calendarDate)}"><label for="calendar-time">實際發生時間（請確認並填寫）</label><input id="calendar-time" name="calendar_time" type="time" required><input id="occurred-at" name="occurred_at" type="hidden" value=""><p>這是從月曆帶入的日期，請自行確認實際時間；沒有預填實際投入量。</p></div>`:`<div class="field"><label for="occurred-at">實際發生時間 · ${esc(state.me.timezone)}</label><input id="occurred-at" name="occurred_at" type="datetime-local" required value="${esc(localInput(d?.occurred_at||state.me.server_now))}"><span class="small muted">可以補記過去的經歷。發生時間與現在的提交時間會分別保存。</span></div>` }<div class="field"><label for="goal-id">關聯目標（選填）</label><select id="goal-id" name="goal_id"><option value="">不關聯目標</option>${options(state.world.goals, goalId)}</select></div>${experiencePersonField(personId)}${ConnectionsUI.editor(d?.story,'record')}<div id="contribution-fields">${actionContext?'<p class="callout">本次記錄：'+esc(actionContext.title)+'；請自行填寫實際投入量。</p>':''}${contributionFields(goal, d?.contributions)}</div>${state.me.status==='guest'?'<div class="callout">人物是選填的。若選擇人物操作，訪客需要先建立帳號；升級時保留這份內容。確認前不累計、不發放積分。</div>':''}<div class="button-row"><button class="primary" name="intent" value="review">保存草稿並進入核對 →</button><button class="secondary" name="intent" value="save">先存草稿</button></div></form></div>`; // 組合「產生原始經歷表單並帶入人物與目標上下文」所需的畫面或提交資料
+  return `<div class="narrow">${heading('記錄這一刻。','先留下真實經過，目標和人物稍後再補。')}<form id="record-form" class="card" ${calendarDate?'data-calendar-zone="'+esc(goal.schedule_timezone)+'"':''}><div class="step-label"><span class="step-dot">1</span>原始紀錄 → 人工核對 → 正式保存</div><div class="field"><label for="raw-text">發生了什麼？</label><textarea id="raw-text" name="raw_text" maxlength="20000" required placeholder="用自己的話記下真實經過…">${esc(d?.raw_text || '')}</textarea></div>${state.me.status==='guest'?'<p class="small muted">訪客使用文字記錄；登入後可使用拍照／影像與語音。</p>':'<div id="media-panel"></div>'}${calendarDate?`<div class="field"><label for="calendar-date">實際發生日期 · ${esc(goal.schedule_timezone)}</label><input id="calendar-date" name="calendar_date" type="date" required value="${esc(calendarDate)}"><label for="calendar-time">實際發生時間（請確認並填寫）</label><input id="calendar-time" name="calendar_time" type="time" required><input id="occurred-at" name="occurred_at" type="hidden" value=""><p>這是從月曆帶入的日期，請自行確認實際時間；沒有預填實際投入量。</p></div>`:`<div class="field"><label for="occurred-at">實際發生時間 · ${esc(state.me.timezone)}</label><input id="occurred-at" name="occurred_at" type="datetime-local" required value="${esc(defaultTime)}"><span class="small muted">可以補記過去的經歷。發生時間與現在的提交時間會分別保存。</span></div>` }<div class="field"><label for="goal-id">關聯目標（選填）</label><select id="goal-id" name="goal_id"><option value="">不關聯目標</option>${options(state.world.goals, goalId)}</select></div>${experiencePersonField(personId)}${ConnectionsUI.editor(d?.story,'record')}<div id="contribution-fields">${actionContext?'<p class="callout">本次記錄：'+esc(actionContext.title)+'；請自行填寫實際投入量。</p>':''}${contributionFields(goal, d?.contributions)}</div>${state.me.status==='guest'?'<div class="callout">人物是選填的。若選擇人物操作，訪客需要先建立帳號；升級時保留這份內容。確認前不累計、不發放積分。</div>':''}<div class="button-row"><button class="primary" name="intent" value="review">保存草稿並進入核對 →</button><button class="secondary" name="intent" value="save">先存草稿</button></div></form></div>`; // 組合「產生原始經歷表單並帶入人物與目標上下文」所需的畫面或提交資料
 } // 結束目前回呼、區塊或模組定義
 function reviewView(d) { // 產生人工核對頁，分開保存經歷與勾選人物更新
   const goal = state.world.goals.find(g => g.id === d.goal_id); // 讀取目前選定目標及其行動資料
@@ -639,7 +631,8 @@ document.addEventListener('submit', async event => { // 監聽表單提交
       if(body.story) { if(body.person_id&&!body.story.participants.some(p=>p.person_id===body.person_id)) throw new Error('主要關聯人物不在參與清單，請調整主要人物或參與者；提及者請在提及區核對。'); body.person_id=body.person_id||body.story.participants[0]?.person_id||null; body.interaction_type=f.get('story_interaction_type')||'unknown'; } // 不將原人物資訊候選誤套到另一位參與者
       const result = await api('/drafts/' + state.draft.id + '/confirm',{method:'POST',body:{...body,request_id:requestId('confirm:' + state.draft.id,body)}}); // 等待伺服器完成讀取或保存，再進入下一步
       ConnectionsUI.clearReview(state.draft.id); // 確認成功後清除核對暫存
-      state.draft = null; state.candidate = null; state.aiPeople=[]; const destination=state.returnTo||'history'; state.returnTo=null; await refresh(); navigate(destination); toast(`已確認保存，本次增加 ${result.points_awarded} 積分。`); // 重新讀取伺服器確認的資料，再更新畫面
+      state.draft = null; state.candidate = null; state.aiPeople = []; state.returnTo = null; state.dirty = false;
+      await celebrateConfirmation(result);
     } // 結束目前回呼、區塊或模組定義
     if (form.id === 'claim-form') { // 依目前選項或狀態進入對應處理分支
       const me = await api('/auth/claim',{method:'POST',body:Object.fromEntries(f)}); state.csrf = me.csrf_token; // 等待伺服器完成讀取或保存，再進入下一步
@@ -707,7 +700,11 @@ function showStartupError(error) {
 start().catch(showStartupError); // 啟動 App，未處理錯誤交由共用提示呈現
 
 // 使用委派事件以符合既有 CSP，不允許內嵌腳本。
-document.addEventListener("click",event=>{if(event.target.closest("[data-home-retry]"))render().catch(showError);});
+document.addEventListener('click', event => {
+  if (event.target.closest('[data-home-retry]')) render().catch(showError);
+  const quick = event.target.closest('[data-quick-action]');
+  if (quick) TodayUI.open(quick);
+});
 
 
 // 首次連線的重試仍走原 Session 與 capabilities，不建立替代登入。

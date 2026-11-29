@@ -74,6 +74,8 @@ def test_alpha_real_browser_goal_record_refresh_and_quota(alpha_url,width,tmp_pa
             page.locator('#summary').fill('閱讀與整理合成資料')
             page.locator('#followups').fill('繼續閱讀')
             page.get_by_role('button',name='我已核對，確認保存').click()
+            page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+            page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
             expect(page.get_by_text('閱讀與整理合成資料',exact=True)).to_be_visible()
             page.reload()
             expect(page.get_by_text('閱讀與整理合成資料',exact=True)).to_be_visible()

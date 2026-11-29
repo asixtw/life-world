@@ -16,7 +16,7 @@ def setup(page, registered=True):
         r=page.request.post(BASE+'/api/auth/claim',headers={'X-CSRF-Token':me['csrf_token']},data={'username':'flow_'+uuid4().hex[:12],'password':'synthetic-flow-password-2026'})
         assert r.ok, r.text()
         me=r.json();page.reload()
-        expect(page.locator('#world-relationships')).to_be_visible()
+        expect(page.locator('.today-habits')).to_be_visible()
     return {'X-CSRF-Token':me['csrf_token']}
 
 
@@ -81,6 +81,8 @@ def test_pending_four_steps_and_choices(page,width):
     original=completed.value
     repeated=page.request.post(original.url,headers=headers,data=original.request.post_data_json)
     assert repeated.status==201 and repeated.json()==original.json()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     data=page.request.get(BASE+'/api/state').json()
     assert len(data['people'])==3 and len(data['experiences'])==1 and len(data['rewards']['events'])==1
@@ -111,6 +113,8 @@ def test_guest_diary_and_failure_preserves_input(page):
     expect(page.locator('#summary')).to_have_value('今天獨自散步。')
     page.unroute('**/api/drafts/*/confirm')
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     assert page.request.get(BASE+'/api/connections?involvement=legacy').json()['total']==0
 
@@ -134,7 +138,7 @@ def test_cancel_pending_person_leaves_no_orphan(page):
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     expect(page.locator('#nav')).to_be_visible()
     page.locator('#nav').get_by_role('link',name='今天',exact=True).click()
-    expect(page.locator('#world-relationships')).to_be_visible()
+    expect(page.locator('.today-habits')).to_be_visible()
     state=page.request.get(BASE+'/api/state').json()
     assert not state['people'] and not state['experiences'] and not state['drafts']
 
@@ -166,6 +170,8 @@ def test_goal_quantity_and_media_survive_steps(page):
     expect(page.locator('#review-form')).to_be_visible()
     expect(page.locator('[name="quantity-'+action['id']+'"]')).to_have_value('0.5')
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     result=page.request.get(BASE+'/api/state').json()
     assert result['goals'][0]['actions'][0]['progress']=='0.5'

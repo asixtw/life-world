@@ -111,6 +111,7 @@ def test_gate_a_full_flow_video_and_readback(width):
             response=received.value;assert response.status==201,response.text()
             repeated=page.request.post(response.url,headers=headers,data=response.request.post_data_json)
             assert repeated.status==201 and repeated.json()==response.json()
+            page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
             expect(page.locator('#review-form')).to_have_count(0)
             after=page.request.get(BASE+'/api/state').json();new=next(x for x in after['people'] if x['name']=='小明')
             assert len(after['people'])==2 and len(after['experiences'])==len(after['rewards']['events'])==1

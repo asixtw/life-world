@@ -29,7 +29,9 @@ def test_person_type_and_explicit_mention_source_do_not_create_interaction(page,
     assert not page.request.get(BASE+'/api/state').json()['drafts']
     row.locator('[data-workflow-start]').select_option(str(raw.index('來源人物')))
     page.locator('[data-experience-review]').click();expect(page.locator('#review-form')).to_be_visible()
-    page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     overview=page.request.get(BASE+'/api/people/'+p['id']+'/overview').json();assert overview['stats']['interactions']==0
     state=page.request.get(BASE+'/api/state').json();assert len(state['experiences'])==len(state['rewards']['events'])==1
 
@@ -39,7 +41,7 @@ def test_incomplete_known_role_restores_locally_without_default_or_extra_card(pa
     page.get_by_role('button',name='選擇既有人物',exact=True).click();page.locator('[data-workflow-pick="'+p['id']+'"]').click()
     key=page.locator('[data-workflow-person]').get_attribute('data-row-key')
     page.locator('#nav').get_by_role('link',name='今天',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
-    expect(page.locator('#world-relationships')).to_be_visible()
+    expect(page.locator('.today-habits')).to_be_visible()
     other=page.context.new_page()
     try:
         other.goto(BASE+'/#record');expect(other.locator('#raw-text')).to_have_value('尚未選完人物角色的記錄。')

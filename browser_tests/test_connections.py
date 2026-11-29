@@ -22,7 +22,7 @@ def seed_stories(page):  # 建立真實 API 的虛構故事路徑
         assert response.ok, response.text()  # 必須真的保存成功
         receipts.append(response.json())  # 保留原文與事件 ID
     page.reload()  # 排除初始化舊狀態
-    expect(page.get_by_role('heading', name='測試小光，歡迎回來。')).to_be_visible()  # 等待世界載入
+    expect(page.locator('.today-habits')).to_be_visible()  # 等待世界載入
     return people, receipts  # 提供旅程目標
 
 
@@ -94,6 +94,8 @@ def test_story_editor_draft_correction_withdrawal_and_restore(page):  # 邊界�
     expect(page.locator('#story-title')).to_have_value('午後散步')  # 候選資料可回讀
     page.locator('#story-reviewed').check()  # 角色需明確審閱後才入正式探索
     page.get_by_role('button', name='我已核對，確認保存', exact=True).click()  # 原子保存原文與角色
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_role('heading', name='收藏每一段真實。')).to_be_visible()  # 等待完成後頁面，不能把核對頁同一段原文當成功
     expect(page.get_by_text('🌱今天與小安散步，提到怡君。', exact=True).first).to_be_visible()  # 完成正式確認
     world = page.request.get(BASE + '/api/state').json()  # 核對伺服器結果
