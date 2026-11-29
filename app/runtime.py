@@ -15,6 +15,11 @@ def flag(name, default=False):
     return value.lower() == 'true'
 
 
+def is_local_pg_host(host):
+    """本機與測試宿主不套用 Neon 冷啟動逾時；遠端主機才拉長連線等待。"""
+    return host in ('127.0.0.1', 'localhost', '::1', 'lw-pg18-tests')
+
+
 @dataclass(frozen=True)
 class RuntimeSettings:
     relation_source_store: str = ''  # 010驗收後才可對PG設link_table；空值沿用舊模式。
@@ -30,6 +35,8 @@ class RuntimeSettings:
     instance_connection_name: str = ''
     pool_size: int = 4
     pool_timeout: float = 5.0
+    connect_timeout: float = 5.0  # 遠端 TCP／Neon 冷啟動由 from_env 拉長；本機測試維持 5 秒。
+    connect_attempts: int = 1  # 遠端 TCP 預設多次嘗試；認證失敗不會重試。
     trusted_hosts: tuple = ('127.0.0.1', 'localhost', 'testserver', '[::1]')
     secure_cookies: bool = False
     external_origin: str = ''
@@ -106,6 +113,8 @@ class RuntimeSettings:
             raise ValueError('Invalid PostgreSQL schema identifier')
         if not 1 <= self.pool_size <= 32 or not 1 <= self.db_port <= 65535 or self.pool_timeout <= 0:
             raise ValueError('Invalid PostgreSQL pool/port configuration')
+        if self.connect_timeout <= 0 or not 1 <= self.connect_attempts <= 10:
+            raise ValueError('Invalid PostgreSQL connect retry configuration')
         if self.pg_tls not in ('auto', 'verify', 'disable'):
             raise ValueError('Invalid PostgreSQL TLS configuration')
         if self.pg_tls == 'disable' and self.db_host not in ('127.0.0.1', 'localhost', '::1', 'lw-pg18-tests'):
@@ -155,12 +164,18 @@ class RuntimeSettings:
         port = int(os.environ.get('LIFEWORLD_DB_PORT', '5432'))
         if not 1 <= size <= 32 or not 1 <= port <= 65535:
             raise ValueError('Invalid PostgreSQL pool/port configuration')
+        db_host = os.environ.get('LIFEWORLD_DB_HOST', '127.0.0.1')
+        # Neon Free 會在閒置 5 分鐘後休眠；遠端 TCP 預設 20 秒逾時、最多 4 次，本機與 Cloud SQL connector 維持原值。
+        remote_tcp = mode == 'tcp' and not is_local_pg_host(db_host)
+        connect_timeout = float(os.environ.get('LIFEWORLD_DB_CONNECT_TIMEOUT', '20' if remote_tcp else '5'))
+        connect_attempts = int(os.environ.get('LIFEWORLD_DB_CONNECT_ATTEMPTS', '4' if remote_tcp else '1'))
         return cls(backend=backend, connection_mode=mode, relation_source_store=os.environ.get('LIFEWORLD_RELATION_SOURCE_STORE',''),
-                   db_host=os.environ.get('LIFEWORLD_DB_HOST', '127.0.0.1'), db_port=port,
+                   db_host=db_host, db_port=port,
                    pg_tls=os.environ.get('LIFEWORLD_PG_TLS', 'auto'),
                    db_name=os.environ.get('LIFEWORLD_DB_NAME', 'life_world_dev'), db_schema=schema,
                    db_user=os.environ.get('LIFEWORLD_DB_USER', 'lw_app'), db_password=password,
                    instance_connection_name=instance, pool_size=size,
+                   connect_timeout=connect_timeout, connect_attempts=connect_attempts,
                    trusted_hosts=hosts, secure_cookies=secure, external_origin=origin,
                    write_origins=tuple(x.strip() for x in os.environ.get('LIFEWORLD_WRITE_ORIGINS','').split(',') if x.strip()),
                    google_client_id=os.environ.get('LIFEWORLD_GOOGLE_CLIENT_ID',''),

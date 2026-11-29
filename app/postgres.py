@@ -13,6 +13,7 @@ import json
 import queue
 import ssl
 import threading
+import time
 
 import pg8000.dbapi as driver
 
@@ -111,6 +112,26 @@ def translated_error(exc):
     return DomainError(503, 'database_unavailable', '資料服務暫時不可用，請保留內容並沿用原提交代碼重試。')
 
 
+def retryable_connect_error(exc):
+    """冷啟動／網路逾時可重試；認證與權限錯誤立即失敗，避免鎖死帳號。"""
+    if isinstance(exc, (TimeoutError, ConnectionError, OSError, BrokenPipeError)):
+        return True
+    info = exc.args[0] if exc.args and isinstance(exc.args[0], dict) else {}
+    state = str(info.get('C', '') or '')
+    if state in ('28P01', '28000', '3D000', '26712', '42501'):
+        return False
+    message = ' '.join(str(part).lower() for part in exc.args)
+    if any(token in message for token in ('password', 'authentication', 'permission denied', 'ssl')):
+        # 密碼／TLS 設定錯誤重試沒有幫助。
+        if 'starting up' not in message and 'timeout' not in message and 'temporarily' not in message:
+            return False
+    if any(token in message for token in ('timed out', 'timeout', 'starting up', 'connection refused',
+                                          'temporarily unavailable', 'compute is not available',
+                                          'connection reset', 'server closed the connection')):
+        return True
+    return isinstance(exc, (driver.InterfaceError, driver.OperationalError))
+
+
 class PostgresDatabase:
     backend = 'postgresql'
 
@@ -124,15 +145,31 @@ class PostgresDatabase:
         self._connector_factory = connector_factory
         self._closed = False
 
+    def _connect_tcp(self):
+        """遠端主機（含 Neon）在計算叢集從零喚醒時重試；認證失敗不重試。"""
+        s = self.settings
+        local = s.db_host in ('127.0.0.1', 'localhost', '::1')
+        ssl_context = False if s.pg_tls == 'disable' or (local and s.pg_tls == 'auto') else ssl.create_default_context()
+        attempts = max(1, int(s.connect_attempts))
+        last = None
+        for index in range(attempts):
+            try:
+                return driver.connect(user=s.db_user, password=s.db_password,
+                                      database=s.db_name, host=s.db_host, port=s.db_port,
+                                      ssl_context=ssl_context, timeout=s.connect_timeout,
+                                      application_name='lifeworld-api')
+            except Exception as exc:
+                last = exc
+                if not retryable_connect_error(exc) or index == attempts - 1:
+                    raise
+                time.sleep(min(2 ** index, 8))
+        raise last
+
     def _open(self):
         """TCP 僅是明確模式；cloud_sql 只在首次取連線時才取得 ADC。"""
         s = self.settings
         if s.connection_mode == 'tcp':
-            local = s.db_host in ('127.0.0.1', 'localhost', '::1')
-            raw = driver.connect(user=s.db_user, password=s.db_password,
-                                 database=s.db_name, host=s.db_host, port=s.db_port,
-                                 ssl_context=False if s.pg_tls == 'disable' or (local and s.pg_tls == 'auto') else ssl.create_default_context(),
-                                 timeout=s.pool_timeout, application_name='lifeworld-api')
+            raw = self._connect_tcp()
         else:
             with self._mutex:
                 # shutdown 後不得再建立 Connector；與 close 共用同一判定鎖。
