@@ -7,7 +7,9 @@ from test_journey import BASE, page  # 使用隔離 Chromium 視窗。
 
 def begin(page):  # 首次引導到目標命名。
     page.goto(BASE)  # 使用隔離服務。
-    page.get_by_role('button', name='不用註冊，先開始').click()  # 建立訪客。
+    page.get_by_role('button', name='開始我的目標').click()  # 建立訪客。
+    expect(page.locator('#start-form')).to_be_visible()
+    page.evaluate("location.hash = 'profile'")
     page.locator('#profile-name').fill('習慣體驗者')  # 使用虛構名稱。
     page.locator('#bio').fill('一次專注一個目標')  # 完成必要自介。
     page.get_by_role('button', name='接著，建立第一個目標').click()  # 開始逐步設定。

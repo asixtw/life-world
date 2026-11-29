@@ -205,7 +205,7 @@ def test_partial_multi_person_local_draft_survives_leaving_and_new_page(page,rel
     page.get_by_role('button',name='再加入一位人物',exact=True).click();page.locator('[data-pending-target]').nth(1).locator('[data-target-name]').fill('待建乙')
     refs=page.locator('[data-pending-target]').evaluate_all('(rows)=>rows.map(r=>r.dataset.clientRef)')
     if not related:page.locator('#include-story').uncheck()
-    page.locator('#nav').get_by_role('link',name='世界',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
+    page.locator('#nav').get_by_role('link',name='今天',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
     expect(page.locator('#world-relationships')).to_be_visible()
     restored=page.context.new_page()
     try:

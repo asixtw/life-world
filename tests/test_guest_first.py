@@ -144,3 +144,34 @@ def test_state_streak_and_lumi_after_guest_confirms_experience(guest_app):
         assert world['streak']['current'] == 1
         assert world['streak']['today_done'] is True
         assert world['lumi']['mood'] == 'happy'
+
+
+def test_guest_creates_first_goal_without_profile_and_keeps_timezone(guest_app):
+    with client(guest_app) as c:
+        response = c.post('/api/auth/guest', params={'timezone': 'Pacific/Honolulu'})
+        assert response.status_code == 201
+        me = response.json()
+        assert (me['name'], me['bio'], me['timezone'], me['today']) == (
+            '你', '', 'Pacific/Honolulu', '2026-11-07')
+        c.headers['X-CSRF-Token'] = me['csrf_token']
+        body = {
+            'request_id': 'guest-without-bio', 'title': '合成閱讀', 'outcome': '合成閱讀',
+            'deadline': me['today'],
+            'actions': [{'title': title, 'dates': [me['today']]} for title in ('閱讀', '筆記', '回顧')],
+        }
+        response = c.post('/api/goals', json=body)
+        assert response.status_code == 201, response.text
+        assert response.json()['schedule_timezone'] == me['timezone']
+        assert c.post('/api/goals', json=body).json() == response.json()
+        assert c.post('/api/goals', json={**body, 'request_id': 'another-goal'}).status_code == 409
+        assert c.put('/api/profile', json={'name': '合成', 'bio': '已填自介', 'timezone': me['timezone']}).status_code == 200
+        resumed = c.post('/api/auth/guest', params={'timezone': 'UTC'}).json()
+        assert (resumed['owner_id'], resumed['name'], resumed['bio'], resumed['timezone']) == (
+            me['owner_id'], '合成', '已填自介', me['timezone'])
+
+
+def test_invalid_guest_timezone_falls_back(guest_app):
+    with client(guest_app) as c:
+        response = c.post('/api/auth/guest', params={'timezone': 'Invalid/Zone'})
+        assert response.status_code == 201
+        assert response.json()['timezone'] == 'Asia/Taipei'

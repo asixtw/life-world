@@ -31,7 +31,7 @@ class Model(BaseModel):  # 拒絕多餘欄位的共用輸入模型
 
 class Profile(Model):  # 個人介紹與時區輸入
     name: str = Field(min_length=1, max_length=80)  # 設定顯示稱呼的型別、預設值與輸入限制
-    bio: str = Field(min_length=1, max_length=2000)  # 設定自我介紹的型別、預設值與輸入限制
+    bio: str = Field(max_length=2000)  # 設定自我介紹的型別、預設值與輸入限制
     timezone: str = 'Asia/Taipei'  # 設定IANA 時區的型別、預設值與輸入限制
 
     @field_validator('timezone')  # 將下方驗證函式綁定到指定輸入欄位

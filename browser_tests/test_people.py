@@ -64,7 +64,7 @@ def test_original_people_flow_views_sources_and_context(page, width):  # 驗證�
     expect(page.get_by_role('heading',name='旅途中遇見的人')).to_be_visible()  # 等待並核對目前畫面狀態
     expect(page.locator('#world-relationships')).not_to_contain_text('林先生')  # 等待並核對目前畫面狀態
     shot(page, f'people-{width}-world.png')  # 保存目前畫面的驗收截圖
-    page.locator('#nav').get_by_role('link',name='關係',exact=True).click()  # 依使用者動線點擊畫面入口
+    page.evaluate("location.hash = 'people'")  # 依使用者動線點擊畫面入口
     expect(page.locator('#connections-explorer')).to_be_visible()  # 交會已依最新決策取代星圖
     page.get_by_role('tab',name='收藏冊',exact=True).click()  # 人物管理仍由收藏冊進入
     expect(page.get_by_role('heading',name='我的人際關係')).to_be_visible()  # 原人物資訊架構保持可用

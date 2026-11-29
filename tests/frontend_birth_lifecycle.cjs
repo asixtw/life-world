@@ -6,15 +6,16 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../app/static/birth.js'), 'utf8');
 
-function setup(reduced = false) {
+function setup(reduced = false, home = false, saved = new Map()) {
   const callbacks = [], timers = [], sounds = [];
   const egg = {disabled: false, attributes: {}, addEventListener: (_, fn) => callbacks.push(fn), setAttribute(name, value) {this.attributes[name] = value;}};
-  const status = {textContent: ''}, lumi = {hidden: true}, enter = {hidden: true, focused: 0, focus() {this.focused++;}};
+  const status = {textContent: '', focus() {}}, lumi = {hidden: true}, enter = {hidden: true, focused: 0, focus() {this.focused++;}};
   const children = {'[data-birth-egg]': egg, '[data-birth-status]': status, '[data-birth-lumi]': lumi, '[data-birth-enter]': enter};
-  const root = {dataset: {stage: '0'}, isConnected: true, querySelector: name => children[name]};
+  const root = {dataset: home ? {stage: '0', homeBirth: ''} : {stage: '0'}, isConnected: true, querySelector: name => children[name]};
   const window = {matchMedia: () => ({matches: reduced}), setTimeout: (fn, ms) => {timers.push({fn, ms});}, WorldAudio: {play: event => sounds.push(event)}};
-  vm.runInNewContext(source, {window, document: {querySelector: () => root}, fetch: () => {throw new Error('孵化不得呼叫 API');}});
-  window.BirthUI.mount();
+  const localStorage = {getItem: key => saved.get(key), setItem: (key,value) => saved.set(key,value)};
+  vm.runInNewContext(source, {window, localStorage, document: {querySelector: () => root}, fetch: () => {throw new Error('孵化不得呼叫 API');}});
+  window.BirthUI.mount('synthetic-owner');
   return {api: window.BirthUI, root, egg, status, lumi, enter, timers, sounds,
     click: () => callbacks.forEach(fn => fn()),
     tick: () => timers.shift()?.fn(),
@@ -52,4 +53,21 @@ test('既有顯示保留可讀狀態、三階段按鈕與美術 fallback 標記'
   assert.match(html, /data-birth-enter hidden/); assert.match(html, /data-birth-lumi hidden/);
   for (const stage of ['rest', 'fine', 'deep', 'open']) assert.match(html, new RegExp(`/static/art/egg-${stage}.png`));
   assert.equal((html.match(/data-egg-art/g) || []).length, 4);
+});
+
+test('首頁減少動態時單擊立即揭露，重新載入不重播，標記依 owner 隔離', () => {
+  const saved = new Map();
+  const h = setup(true, true, saved);
+  h.api.prepareHome('synthetic-owner');
+  assert.match(h.api.homeView('synthetic-owner', '<span>Lumi</span>', false), /點一下，叫醒 Lumi/);
+  h.click();
+  assert.equal(h.lumi.hidden, false);
+  assert.equal(h.egg.hidden, true);
+  assert.equal(h.status.textContent, '我是 Lumi。先完成今天第一件事吧。');
+  assert.equal(h.timers.length, 0);
+  h.click();
+  assert.deepEqual(h.sounds, ['first-hatch']);
+  const reloaded = setup(true, true, saved).api;
+  assert.match(reloaded.homeView('synthetic-owner', '<span>Lumi</span>', false), /我是 Lumi。先完成今天第一件事吧。/);
+  assert.doesNotMatch(reloaded.homeView('another-owner', '<span>Lumi</span>', false), /我是 Lumi/);
 });

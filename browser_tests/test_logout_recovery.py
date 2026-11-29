@@ -4,7 +4,11 @@ from test_release_a_delivery import base
 
 
 def enter(page,base):
-    page.goto(base);page.get_by_role('button',name='不用註冊，先開始').click();expect(page.locator('#bio')).to_be_visible()
+    page.goto(base);page.get_by_role('button',name='開始我的目標').click()
+    expect(page.locator('#start-form')).to_be_visible()
+    page.get_by_role('button',name='帳號設定').click()
+    page.get_by_role('link',name='編輯個人資料').click()
+    expect(page.locator('#bio')).to_be_visible()
 
 
 def test_dirty_logout_offers_choice_and_does_not_delete_server(base):
@@ -15,7 +19,7 @@ def test_dirty_logout_offers_choice_and_does_not_delete_server(base):
         page.get_by_role('button',name='繼續編輯',exact=True).click();expect(page.locator('#bio')).to_have_value('尚未保存的合成介紹')
         page.get_by_role('button',name='帳號設定').click();page.get_by_role('button',name='登出',exact=True).click()
         page.get_by_role('button',name='捨棄未保存修改並登出',exact=True).click()
-        expect(page.get_by_role('button',name='不用註冊，先開始')).to_be_visible()
+        expect(page.get_by_role('button',name='開始我的目標')).to_be_visible()
         assert page.request.get(base+'/api/auth/me').status==401
         browser.close()
 
@@ -27,7 +31,7 @@ def test_media_cleanup_never_blocks_session_revocation(base):
         page.evaluate('()=>{MediaUI.clearOwner=()=>new Promise(()=>{});}')
         page.get_by_role('button',name='帳號設定').click();page.locator('#clear-local-media').check()
         page.get_by_role('button',name='登出',exact=True).click()
-        expect(page.get_by_role('button',name='不用註冊，先開始')).to_be_visible(timeout=8000)
+        expect(page.get_by_role('button',name='開始我的目標')).to_be_visible(timeout=8000)
         expect(page.locator('#notice')).to_contain_text('本機媒體',timeout=8000)
         assert page.request.get(base+'/api/auth/me').status==401
         browser.close()
@@ -41,5 +45,5 @@ def test_logout_http_failure_can_retry(base):
         expect(page.get_by_role('button',name='登出',exact=True)).to_be_enabled()
         assert page.request.get(base+'/api/auth/me').status==200
         page.unroute('**/api/auth/logout');page.get_by_role('button',name='登出',exact=True).click()
-        expect(page.get_by_role('button',name='不用註冊，先開始')).to_be_visible()
+        expect(page.get_by_role('button',name='開始我的目標')).to_be_visible()
         browser.close()

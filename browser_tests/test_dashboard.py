@@ -92,7 +92,7 @@ def test_dashboard_late_response_and_expired_session(page):
     page.unroute('**/api/goals/*/dashboard')
     assert page.request.post(BASE+'/api/auth/logout',headers=headers).ok
     page.goto(BASE+'/#goal/'+goal['id'])
-    expect(page.get_by_role('button',name='不用註冊，先開始',exact=False)).to_be_visible()
+    expect(page.get_by_role('button',name='開始我的目標',exact=False)).to_be_visible()
     expect(page.get_by_role('region',name='目標儀表板')).to_have_count(0)
 
 

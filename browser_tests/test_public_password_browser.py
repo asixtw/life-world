@@ -37,10 +37,10 @@ def factory():
 def test_public_password_login_onboard_logout_and_revisit(public_base):
     with sync_playwright() as pw:
         browser=pw.chromium.launch();page=browser.new_page(locale='zh-TW');page.set_default_timeout(8000)
-        page.goto(public_base);expect(page.get_by_role('button',name='登入預建帳號',exact=True)).to_be_visible()
+        page.goto(public_base);expect(page.get_by_role('link',name='我已經有帳號',exact=True)).to_be_visible()
         assert page.request.get(public_base+'/api/state').status==401
         def login():
-            page.get_by_role('button',name='登入預建帳號',exact=True).click();page.locator('#username').fill('browser_test');page.locator('#password').fill('synthetic-browser-only-password');page.get_by_role('button',name='登入我的世界',exact=True).click()
+            page.get_by_role('link',name='我已經有帳號',exact=True).click();page.locator('#username').fill('browser_test');page.locator('#password').fill('synthetic-browser-only-password');page.get_by_role('button',name='登入我的世界',exact=True).click()
         login();expect(page.locator('#goal-title')).to_be_visible()
         page.locator('#goal-title').fill('合成閱讀目標');page.get_by_role('button',name='下一步').click();page.locator('#outcome').fill('整理心得');page.get_by_role('button',name='一週後',exact=True).click();page.get_by_role('button',name='下一步').click()
         for i,name in enumerate(['閱讀','心得','整理']):
@@ -49,7 +49,7 @@ def test_public_password_login_onboard_logout_and_revisit(public_base):
         for stage in range(1,4):page.locator('[data-birth-egg]').click();expect(page.locator('[data-birth]')).to_have_attribute('data-stage',str(stage))
         page.locator('[data-birth-enter]').click();expect(page.locator('.home-lumi')).to_be_visible()
         before=page.request.get(public_base+'/api/state').json();assert len(before['goals'])==1 and len(before['goals'][0]['actions'])==3
-        page.get_by_role('button',name='帳號設定').click();page.get_by_role('button',name='登出',exact=True).click();expect(page.get_by_role('button',name='登入預建帳號',exact=True)).to_be_visible();assert page.request.get(public_base+'/api/state').status==401
+        page.get_by_role('button',name='帳號設定').click();page.get_by_role('button',name='登出',exact=True).click();expect(page.get_by_role('link',name='我已經有帳號',exact=True)).to_be_visible();assert page.request.get(public_base+'/api/state').status==401
         login();expect(page.locator('.home-lumi')).to_be_visible();page.reload();expect(page.locator('.home-lumi')).to_be_visible()
         after=page.request.get(public_base+'/api/state').json();assert after['goals'][0]['id']==before['goals'][0]['id']
         page.screenshot(path='/private/tmp/GCP144_v55/PUBLIC_PASSWORD_WORLD.png',full_page=True);browser.close()

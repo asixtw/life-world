@@ -44,10 +44,12 @@ def create_goal(page, title):  # 逐步確認目標與三個習慣。
 
 def onboarding(page):  # 以真實瀏覽器完成首次旅程並檢查 Lumi 出現時機
     page.goto(BASE)  # 開啟隔離測試網站的指定頁面
-    expect(page.get_by_role('heading', name='把每一步，種成自己的世界。')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.get_by_role('heading', name='一次專心完成一個目標')).to_be_visible()  # 等待並核對目前畫面狀態
     # 歡迎頁共用Lumi插畫已核准；它不代表訪客已孵化自己的寵物。
     expect(page.locator('.hero .lumi')).to_have_count(1)
-    page.get_by_role('button', name='不用註冊，先開始').click()  # 依使用者動線點擊畫面入口
+    page.get_by_role('button', name='開始我的目標').click()  # 依使用者動線點擊畫面入口
+    expect(page.locator('#start-form')).to_be_visible()
+    page.evaluate("location.hash = 'profile'")
     page.locator('#profile-name').fill('測試小光')  # 填入此步驟的虛構表單內容
     page.locator('#bio').fill('以真實的一小步，建立自己的世界。')  # 填入此步驟的虛構表單內容
     page.get_by_role('button', name='接著，建立第一個目標').click()  # 依使用者動線點擊畫面入口
@@ -135,7 +137,7 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     page.get_by_role('button', name='保存私人筆記').click()  # 依使用者動線點擊畫面入口
     expect(page.get_by_role('heading', name='下一次見面的練習')).to_be_visible()  # 等待並核對目前畫面狀態
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == 1  # 核對積分帳本符合本案例預期
-    page.locator('#nav').get_by_role('link', name='世界', exact=True).click()  # 依使用者動線點擊畫面入口
+    page.locator('#nav').get_by_role('link', name='今天', exact=True).click()  # 依使用者動線點擊畫面入口
     expect(page.get_by_role('heading', name='測試小光，歡迎回來。')).to_be_visible()  # 等待並核對目前畫面狀態
     expect(page.locator('#toast')).not_to_have_class('visible')  # 等待並核對目前畫面狀態
     ARTIFACTS.mkdir(parents=True, exist_ok=True)  # 執行此模組的共用工具操作
@@ -188,8 +190,8 @@ def test_saved_draft_survives_refresh_and_logout_login(page):  # 驗證：瀏覽
     expect(page.locator('#account-dialog')).not_to_be_visible()  # 等待並核對目前畫面狀態
     page.locator('#account-button').click()  # 依使用者動線點擊畫面入口
     page.get_by_role('button', name='登出', exact=True).click()  # 依使用者動線點擊畫面入口
-    expect(page.get_by_role('button', name='登入我的世界')).to_be_visible()  # 等待並核對目前畫面狀態
-    page.get_by_role('button', name='登入我的世界').click()  # 依使用者動線點擊畫面入口
+    expect(page.get_by_role('link', name='我已經有帳號')).to_be_visible()  # 等待並核對目前畫面狀態
+    page.get_by_role('link', name='我已經有帳號', exact=True).click()  # 依使用者動線點擊畫面入口
     page.locator('#username').fill(username)  # 填入此步驟的虛構表單內容
     page.locator('#password').fill('return-password-2026')  # 填入此步驟的虛構表單內容
     page.locator('#login-form').get_by_role('button', name='登入我的世界', exact=True).click()  # 依使用者動線點擊畫面入口

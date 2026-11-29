@@ -41,3 +41,16 @@ footer{width:100%}
 /* 僅復用原關於選單的Header樣式，不引入介紹頁流程。 */
 .intro-menu{position:relative;margin-left:auto;flex-shrink:0;}
 .intro-menu summary{cursor:pointer;min-height:44px;display:flex;align-items:center;padding:8px 12px;font-size:14px;color:#204B40;}
+
+.welcome-screen main > footer {display:none;}
+.intro-panel {position:absolute;z-index:4;right:0;top:100%;width:min(280px,68vw);padding:12px;border:1px solid var(--line);border-radius:14px;background:#fffdf8;color:#254e40;box-shadow:0 8px 24px #173b3420;}
+.intro-panel p {font-size:.85rem;margin:8px 10px;}
+.start-progress {display:flex;align-items:center;gap:12px;margin-bottom:18px;}
+.start-progress progress {width:100%;height:12px;accent-color:#526f4d;}
+.start-flow h1 {margin-bottom:18px;}
+.start-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.start-options button {white-space:normal;}
+.start-options button[aria-pressed="true"] {background:#e0ebdf;border-color:#526f4d;}
+.start-flow .primary:disabled {opacity:.55;}
+.start-habit {padding-bottom:12px;}
+.start-habit summary {cursor:pointer;min-height:44px;display:flex;align-items:center;text-decoration:underline;}

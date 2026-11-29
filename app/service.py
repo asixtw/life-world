@@ -4,7 +4,7 @@ from decimal import Decimal  # 以精確十進位處理貢獻量，避免浮點�
 from io import BytesIO  # 將圖片內容包裝成記憶體檔案
 from pathlib import PurePath  # 以跨平台方式組合檔案路徑
 from uuid import uuid4  # 產生不依賴名稱的唯一識別碼
-from zoneinfo import ZoneInfo  # 使用 IANA 時區轉換日期與時間
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError  # 使用 IANA 時區轉換日期與時間
 import hashlib  # 計算工作階段、圖片或請求內容的雜湊
 import json  # 序列化資料與還原資料庫中的清單
 import secrets  # 產生隨機驗證代碼並進行固定時間比較
@@ -68,7 +68,7 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
             result['csrf_token'] = csrf  # 保存「result['csrf_token']」供後續驗證或回傳使用
         return result  # 回傳只回傳介面需要的公開帳號欄位的結果
 
-    def guest(self, token, admission=None):  # 取得既有訪客身分或建立新的訪客世界
+    def guest(self, token, admission=None, timezone='Asia/Taipei'):  # 取得既有訪客身分或建立新的訪客世界
         if token:  # 依目前條件選擇下一步處理分支
             try:  # 保護可能失敗的操作，交由下方例外分支處理
                 user, csrf = self.session(token)  # 核對登入期限，寫入操作另檢查 CSRF
@@ -76,10 +76,15 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
             except DomainError as exc:  # 處理此類預期例外並保留明確失敗結果
                 if exc.status != 401:  # 依目前條件選擇下一步處理分支
                     raise  # 中止目前操作並向呼叫端傳遞錯誤
+        # 時區只套用到新訪客，重送或已登入時保留原設定。
+        try:
+            ZoneInfo(timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            timezone = 'Asia/Taipei'
         with self.db.connect(write=True) as c:  # 開啟可回滾的寫入交易，相關修改一起提交
             if admission is not None: admission(c)  # 配額及身分新增必須同交易提交。
             owner = uid()  # 準備目前資料所屬帳號識別碼
-            c.execute("INSERT INTO users (id,status,created_at) VALUES (?,'guest',?)", (owner, self.now().isoformat()))  # 新增帳號與個人介紹；值以參數傳入
+            c.execute("INSERT INTO users (id,status,name,timezone,created_at) VALUES (?,'guest',?,?,?)", (owner, '你', timezone, self.now().isoformat()))  # 新增帳號與個人介紹；值以參數傳入
             token, csrf = new_session(c, owner, self.now(), self.policy)  # 產生隨機工作階段及 CSRF 代碼，資料庫僅存工作階段雜湊
             user = c.execute('SELECT * FROM users WHERE id=?', (owner,)).fetchone()  # 執行目前交易中的參數化查詢
             return self.public_user(user, csrf), token, True  # 回傳取得既有訪客身分或建立新的訪客世界的結果
@@ -138,10 +143,10 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
         require(user is not None, 401, 'session_required', '使用者不存在。')  # 驗證限制：使用者不存在。
         return user  # 回傳要求帳號存在的結果
 
-    def _onboarded(self, c, owner):  # 要求先建立 Bio 與第一個目標蛋
+    def _onboarded(self, c, owner):  # 要求已建立第一個目標
         user = self._owned_user(c, owner)  # 準備目前帳號及其身分資料
-        require(bool(user['hatched_at']), 409, 'first_goal_required', '請先填寫 Bio 並建立第一個目標蛋。')  # 驗證限制：請先填寫 Bio 並建立第一個目標蛋。
-        return user  # 回傳要求先建立 Bio 與第一個目標蛋的結果
+        require(bool(user['hatched_at']), 409, 'first_goal_required', '請先建立第一個目標。')  # 驗證限制：請先建立第一個目標。
+        return user
 
     @staticmethod  # 此共用檢查不需要讀取物件狀態
     def _owned(c, table, item_id, owner):  # 限制查詢資料表並核對資源所屬帳號

@@ -44,6 +44,13 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     const cells=allDays(first,last).map(value=>{const available=!disabled&&value>=start&&value<=end,selected=a.dates.includes(value);return `<button type="button" class="gj-day ${selected?'selected':''}" data-gj="toggle-day" ${attrs} data-date="${value}" aria-label="${value}" aria-pressed="${selected}" ${available?'':'disabled'}><span>${Number(value.slice(-2))}</span><small>${selected?'已安排':'－'}</small></button>`;}).join(''); // 勾選代表安排，不使用完成打勾。
     return `<section class="gj-calendar" aria-label="習慣日期安排"><div class="button-row"><button type="button" class="${monthly?'primary':'secondary'}" data-gj="cycle-month" ${attrs} aria-pressed="${monthly}">按月檢視</button><button type="button" class="${monthly?'secondary':'primary'}" data-gj="cycle-week" ${attrs} aria-pressed="${!monthly}">按週檢視</button></div><p class="small muted">星期快選套用目標期間內的日期，再點日期格單獨調整。安排不代表已完成。</p><div class="gj-weekdays">${dayNames.map((name,i)=>`<button type="button" class="secondary" data-gj="weekday" ${attrs} data-day="${i}" aria-label="星期${name}" aria-pressed="${a.weekdays.includes(i)}">${name}</button>`).join('')}</div><div class="button-row space-top"><button type="button" class="secondary" data-gj="weekdays" ${attrs}>平日</button><button type="button" class="secondary" data-gj="daily" ${attrs}>每天</button><button type="button" class="text-button" data-gj="clear" ${attrs}>清除安排</button></div><div class="gj-month-title"><button type="button" class="text-button" data-gj="previous-period" ${attrs} aria-label="上一段日期" ${first<=start?'disabled':''}>←</button><b>${monthly?first.slice(0,7):first+' ～ '+last}</b><button type="button" class="text-button" data-gj="next-period" ${attrs} aria-label="下一段日期" ${last>=end?'disabled':''}>→</button></div><div class="gj-date-grid">${monthly?'<span aria-hidden="true"></span>'.repeat(weekday(first)):''}${cells}</div><p class="gj-schedule-summary" role="status">${esc(summary(a))}</p></section>`; // 語意與日期數均可被輔助工具讀取。
   } // 結束排程畫面。
+  function changeCalendar(target,a,start,end,reviewing=false) { // 首次設定、舊精靈和回顧共用日期操作。
+    const action=target.dataset.gj;
+    if(action==='cycle-week'||action==='cycle-month') a.cycle=action==='cycle-week'?'week':'month'; // 檢視切換不改已選日期。
+    if(action==='previous-period'||action==='next-period'){const direction=action==='next-period'?1:-1,d=day(a.cursor||start);if(a.cycle==='week')a.cursor=add(iso(d),7*direction);else a.cursor=iso(new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+direction,1,12)));} // 正確跨月與跨年。
+    if(action==='toggle-day'){const value=target.dataset.date;a.dates=a.dates.includes(value)?a.dates.filter(x=>x!==value):[...a.dates,value].sort();} // 單日例外不修改其他日期。
+    if(['weekday','weekdays','daily','clear'].includes(action)){const selected=action==='weekday'?Number(target.dataset.day):null;if(action==='clear')a.weekdays=[];else if(action==='weekday')a.weekdays=a.weekdays.includes(selected)?a.weekdays.filter(x=>x!==selected):[...a.weekdays,selected].sort();else a.weekdays=action==='daily'?[0,1,2,3,4,5,6]:[0,1,2,3,4];const past=reviewing?a.dates.filter(value=>value<start):[];a.dates=[...past,...allDays(start,end).filter(value=>a.weekdays.includes(weekday(value)))];} // 快選只改今天與未來，保留過去。
+  }
   function form() { // 分步建立目標與三個習慣。
     const existing=state.world?.goals.filter(open)||[]; // 不能從直接網址繞過限制。
     if(existing.length) return heading('先照顧目前的挑戰。','完成或結束後，再開始下一個目標。')+existing.map(goalCard).join(''); // 舊多目標也提供逐一整理入口。
@@ -129,7 +136,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     }}); // 即時保存輸入。
   document.addEventListener('change',event=>{if(event.target.id==='review-deadline'&&edit){edit.deadline=event.target.value;edit.confirmed=false;state.dirty=false;render({localGoalEdit:true}).catch(showError);}}); // 期限改變後重新顯示日期供確認。
   document.addEventListener('click',async event=>{ // 只處理明確標記的目標控制項。
-    const target=event.target.closest('[data-gj]');if(!target||target.disabled)return; // 忽略其他模組與停用日期。
+    const target=event.target.closest('[data-gj]');if(!target||target.disabled||target.dataset.mode==='start')return; // 忽略其他模組與停用日期。
     try { // 操作失敗保持目前畫面。
       capture($('#goal-form'));const action=target.dataset.gj; // 先保存可見欄位。
       // 快捷日期使用伺服器的Owner當地今天；不預填、不自動提交，仍由使用者核對。
@@ -149,12 +156,9 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       if(['extend','setup','schedule','end'].includes(action)){const id=state.route.split('?')[0].split('/')[1],g=await api('/goals/'+id);viewed=g;edit={id,decision:action,today:g.today||today(),revision:g.revision,originals:g.actions,deadline:action==='schedule'?g.deadline:'',actions:g.actions.map(a=>({...a,next_quantity:futureQuantity(a,g.today),dates:a.dates?[...a.dates]:[],weekdays:[...a.weekdays],cursor:g.today||today()}))};state.dirty=false;await render({localGoalEdit:true});return;} // 從已確認狀態建立本次編輯。
       const position=window.scrollY;const reviewing=target.dataset.mode==='review',context=reviewing?edit:load(),a=context.actions[Number(target.dataset.index)],start=reviewing?edit.today:today(),end=context.deadline; // 每個操作限定自己的習慣。
       if(reviewing){edit.openHabit=Number(target.dataset.index);edit.confirmed=false;} // 日期重繪不跳回第一個習慣。
-      if(action==='cycle-week'||action==='cycle-month') a.cycle=action==='cycle-week'?'week':'month'; // 檢視切換不改已選日期。
-      if(action==='previous-period'||action==='next-period'){const direction=action==='next-period'?1:-1,d=day(a.cursor||start);if(a.cycle==='week')a.cursor=add(iso(d),7*direction);else a.cursor=iso(new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+direction,1,12)));} // 正確跨月與跨年。
-      if(action==='toggle-day'){const value=target.dataset.date;a.dates=a.dates.includes(value)?a.dates.filter(x=>x!==value):[...a.dates,value].sort();} // 單日例外不修改其他日期。
-      if(['weekday','weekdays','daily','clear'].includes(action)){const selected=action==='weekday'?Number(target.dataset.day):null;if(action==='clear')a.weekdays=[];else if(action==='weekday')a.weekdays=a.weekdays.includes(selected)?a.weekdays.filter(x=>x!==selected):[...a.weekdays,selected].sort();else a.weekdays=action==='daily'?[0,1,2,3,4,5,6]:[0,1,2,3,4];const past=reviewing?a.dates.filter(value=>value<start):[];a.dates=[...past,...allDays(start,end).filter(value=>a.weekdays.includes(weekday(value)))];} // 快選只改今天與未來，保留過去。
+      changeCalendar(target,a,start,end,reviewing);
       if(!reviewing)save();state.dirty=false;await render({localGoalEdit:true});document.querySelector(`[data-gj="${action}"][data-index="${target.dataset.index}"]${target.dataset.date?'[data-date="'+target.dataset.date+'"]':''}`)?.focus({preventScroll:true});window.scrollTo(0,position); // 同時保留日期與可見週期。
     } catch(error){showError(error);} // 不清空使用者設定。
   }); // 結束日期與導覽事件。
-  return {form,list,detail,submit,open,labels,today,capture,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
+  return {form,list,detail,submit,open,labels,today,capture,add,allDays,calendar,changeCalendar,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
 })(); // 不建立另一個路由系統或資料庫。

@@ -51,7 +51,7 @@ def test_rc_goal_ai_review_progress_reward_reload(page,width):
     assert len(saved['experiences'])==len(saved['tasks'])==1
     assert saved['rewards']['total']==receipt['points_awarded']
     assert saved['goals'][0]['actions'][0]['progress']=='0.5'
-    page.locator('#nav').get_by_role('link',name='世界',exact=True).click()
+    page.locator('#nav').get_by_role('link',name='今天',exact=True).click()
     expect(page.get_by_role('heading',name='Lumi',exact=True)).to_be_visible()
     expect(page.get_by_text('照自己的步調，慢慢前進。',exact=True)).to_be_visible()
     expect(page.locator('#app-loading')).to_be_hidden()

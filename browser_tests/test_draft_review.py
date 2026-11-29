@@ -207,7 +207,7 @@ def test_step3_unadded_input_is_protected_and_local_draft_restores_both_stages(p
     assert not page.request.get(BASE+'/api/state').json()['drafts']
     row.get_by_role('button',name='加入資訊',exact=True).click()
     row.locator('summary').first.click();row.locator('[data-supplement-input=dimension]').select_option('food');row.locator('[data-supplement-input=value]').fill('未完成的偏好輸入')
-    page.locator('#nav').get_by_role('link',name='世界',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
+    page.locator('#nav').get_by_role('link',name='今天',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
     expect(page.locator('#world-relationships')).to_be_visible()
     other=page.context.new_page()
     try:

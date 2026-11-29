@@ -16,7 +16,10 @@ def test_first_goal_is_mandatory_and_lumi_is_born_after_commit(client):  # 驗�
     assert me['lumi_hatched'] is False  # 斷言首個目標是必要步驟且提交成功後才孵化 Lumi的預期結果
     assert client.get('/api/state').status_code == 409  # 核對 HTTP 狀態，避免失敗請求被當成成功
     assert client.post('/api/people', json={'name': '朋友'}).status_code == 409  # 核對 HTTP 狀態，避免失敗請求被當成成功
-    assert client.post('/api/goals', json=goal_payload()).status_code == 409  # 核對 HTTP 狀態，避免失敗請求被當成成功
+    # 既有帳號的首次設定仍需自介，訪客略過規則另有專用案例。
+    register(client)
+    blocked = client.post('/api/goals', json=goal_payload())
+    assert blocked.status_code == 409 and blocked.json()['error']['code'] == 'bio_required'
     assert client.put('/api/profile', json={'name': '小光', 'bio': '認真生活', 'timezone': 'Asia/Taipei'}).status_code == 200  # 核對 HTTP 狀態，避免失敗請求被當成成功
     result = client.post('/api/goals', json=goal_payload())  # 透過實際測試用戶端操作 API 並保留回應
     assert result.status_code == 201  # 核對 HTTP 狀態，避免失敗請求被當成成功

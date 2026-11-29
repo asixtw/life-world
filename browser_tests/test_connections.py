@@ -38,7 +38,7 @@ def test_connections_source_matching_persistence_and_return(page, width):  # 正
     errors = []; page.on('pageerror', lambda e: errors.append(str(e)))  # 監測前端執行錯誤
     people, receipts = seed_stories(page)  # 建立可延伸故事
     page.set_viewport_size({'width': width, 'height': 844 if width == 390 else 1050})  # 檢查原型規格尺寸
-    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()  # 從四主導覽進入交會
+    page.evaluate("location.hash = 'people'")  # 從既有路由進入交會
     expect(page.locator('#connections-explorer')).to_be_visible()  # 星圖已由交會取代
     expect(page.get_by_role('tab', name='星圖', exact=True)).to_have_count(0)  # 不再並列舊星圖
     page.goto(BASE + '/#people?story=' + receipts[0]['experience_id'] + '&focus=' + people[0]['id'])  # 從指定真實故事繼續探索
@@ -126,7 +126,7 @@ def test_review_edits_survive_return_and_slow_source_failure(page):  # 體驗：
     page.get_by_role('button', name='檢視並確認 →', exact=True).click()  # 回到核對
     expect(page.locator('#summary')).to_have_value('我改過的摘要')  # 不允許重設成人工修改前內容
     expect(page.locator('#followups')).to_have_value('我留下的下一步')  # 下一步不應被清空
-    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()  # 測試未保存導覽保護
+    page.evaluate("location.hash = 'people'")  # 測試未保存導覽保護
     page.get_by_role('button', name='捨棄未保存修改並離開', exact=True).click()  # 明確離開核對頁
     expect(page.locator('#connections-explorer')).to_be_visible()  # 回到交會起點
     page.route('**/api/connections/stories/*', lambda route: route.abort())  # 模擬來源網路失敗
@@ -142,7 +142,7 @@ def test_slow_navigation_has_feedback_and_recovers(page):  # 體驗：網路等�
     seed_stories(page)  # 建立可查詢故事
     held = []  # 暫時保留請求以模擬等待
     page.route('**/api/connections?*', lambda route: held.append(route))  # 不阻塞瀏覽器主執行緒
-    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()  # 開始較慢的切頁
+    page.evaluate("location.hash = 'people'")  # 開始較慢的切頁
     expect(page.locator('#app-loading')).to_be_visible()  # 明確顯示正在載入，不能只鎖住欄位
     assert page.locator('#app').get_attribute('aria-busy') == 'true'  # 輔助工具也知道等待狀態
     for route in held: route.continue_()  # 恢復請求，驗證可完成而非永久卡住
@@ -175,7 +175,7 @@ def test_source_edit_close_requires_discard_and_preserves_rewards(page):  # 體�
 def test_failed_story_list_recovers_and_empty_focus_has_exit(page):  # 異常：清單斷線及無故事人物都有退路
     people, _ = seed_stories(page)  # 使用原有虛構人物
     page.route('**/api/connections?*', lambda route: route.abort())  # 模擬清單載入失敗
-    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()  # 使用正常導覽
+    page.evaluate("location.hash = 'people'")  # 使用正常導覽
     expect(page.get_by_role('button', name='重新載入交會', exact=True)).to_be_visible()  # 不停在無回饋舊畫面
     page.unroute('**/api/connections?*')  # 恢復網路
     page.get_by_role('button', name='重新載入交會', exact=True).click()  # 可重試相同條件

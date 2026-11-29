@@ -321,9 +321,9 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
                 'points':'accumulation_only','redemption_available':False}
 
     @app.post('/api/auth/guest', tags=['Identity'])  # 註冊此 HTTP 路由、例外處理器或中介層
-    def guest(request: Request, response: Response):  # 取得既有訪客身分或建立新的訪客世界
+    def guest(request: Request, response: Response, timezone: str = 'Asia/Taipei'):  # 取得既有訪客身分或建立新的訪客世界
         try:
-            result, token, created = service.guest(request.cookies.get('lw_session'),admission=lambda c:limiter.guest_admission(c,request))  # 取得既有訪客身分或建立新的訪客世界
+            result, token, created = service.guest(request.cookies.get('lw_session'),admission=lambda c:limiter.guest_admission(c,request),timezone=timezone)  # 取得既有訪客身分或建立新的訪客世界
         except DomainError:raise
         except Exception:raise protection_unavailable() from None
         response.status_code = 201 if created else 200  # 保存「response.status_code」供後續驗證或回傳使用

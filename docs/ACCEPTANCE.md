@@ -1,5 +1,9 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-29 MLP P0 首次使用與主導覽
+
+`LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider` 套用 repo 外暫存的 asyncio pipe 相容層後為 841 passed、0 failed、96 skipped、1 xfailed。原命令受沙盒的 Unix socket 寫入限制卡住。Chromium 手機／桌面兩案例在啟動時各出現 1 個環境 ERROR，瀏覽器操作 NOT RUN。PG18 實機驗證 NOT RUN。
+
 ## 2026-11-29 MLP P0 每日連續紀錄與 Lumi
 
 純函式 16 passed，SQLite 訪客整合 1 passed（基準版本因缺少 `streak` 失敗）。完整後端 838 passed、0 failed、96 skipped、1 xfailed。沙箱禁止 asyncio 內部 socket 寫入，整合與完整測試以暫存的本機 pipe 相容層執行。PG18 實機驗證 NOT RUN。

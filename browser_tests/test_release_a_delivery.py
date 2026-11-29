@@ -28,7 +28,9 @@ def test_core_goal_submission_and_readback(base,date_method):
     with sync_playwright() as pw:
         browser=pw.chromium.launch();page=browser.new_page(locale='zh-TW',viewport={'width':390 if date_method=='quick' else 1280,'height':1000})
         page.set_default_timeout(8000)
-        page.goto(base);page.get_by_role('button',name='不用註冊，先開始').click()
+        page.goto(base);page.get_by_role('button',name='開始我的目標').click()
+        expect(page.locator('#start-form')).to_be_visible()
+        page.evaluate("location.hash = 'profile'")
         page.locator('#profile-name').fill('合成ReleaseA');page.locator('#bio').fill('合成閱讀驗收')
         page.get_by_role('button',name='接著，建立第一個目標').click()
         page.locator('#goal-title').fill('合成閱讀15分鐘');page.get_by_role('button',name='下一步').click()

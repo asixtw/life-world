@@ -38,7 +38,8 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
     def create_goal(self, owner, data):  # 同一交易保證只啟動一個目標。
         with self.db.connect(write=True, owner=owner) as c:  # 寫鎖序列化兩個視窗的競爭。
             user = self._owned_user(c, owner)  # 核對原帳號。
-            require(bool(user['bio'] and user['name']), 409, 'bio_required', '請先完成 Bio。')  # 保留首次引導限制。
+            if user['status'] != 'guest' and not user['hatched_at']:
+                require(bool(user['bio'] and user['name']), 409, 'bio_required', '請先完成 Bio。')
             cached, fingerprint = self._cached(c, owner, 'goal:create', data.request_id, data.model_dump(mode='json'))  # 先處理重試，再檢查單一名額。
             if cached: return cached  # 不因後來結束而重建舊請求。
             require(not c.execute("SELECT 1 FROM goals WHERE owner_id=? AND status='active' AND ended_at IS NULL", (owner,)).fetchone(), 409, 'open_goal_exists', '先完成或結束目前挑戰，再開始下一個目標。')  # 舊多目標與待回顧同樣阻擋。

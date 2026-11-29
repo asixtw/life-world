@@ -63,9 +63,9 @@
 | 方法 | 路徑 | 用途 |
 |---|---|---|
 | GET | `/health` | 狀態及本機模式 |
-| POST | `/auth/guest` | 開始／恢復目前 guest session |
+| POST | `/auth/guest` | 開始／恢復目前 guest session。選填 query `timezone` 僅用於新訪客，缺值或無效時使用 `Asia/Taipei` |
 | GET | `/auth/me` | owner、身份、Bio、Lumi 狀態與 CSRF |
-| PUT | `/profile` | 保存稱呼、Bio、IANA 時區 |
+| PUT | `/profile` | 保存稱呼、可為空字串的 Bio、IANA 時區 |
 | POST | `/auth/claim` | guest 以本機帳號密碼升級，不改 owner |
 | POST | `/auth/login` | 本機帳號登入；訪客衝突需顯式處理 |
 | POST | `/auth/logout` | 撤銷 session |
@@ -111,7 +111,7 @@ Cookie `lw_session` 為 HttpOnly。先呼叫 guest 或 login，再以回傳 `csr
 - 401：無／失效 session、登入憑證不符。
 - 403：CSRF／Origin 拒絕、訪客人物操作需升級。
 - 404：資料不存在或不屬目前 owner，不洩漏他人資料。
-- 409：先完成 Bio／首目標、revision／idempotency 衝突、已確認、訪客世界衝突、未決政策。
+- 409：既有帳號的首次設定需完成 Bio、首目標尚未建立、revision／idempotency 衝突、已確認、訪客世界衝突、未決政策。
 - 413：圖片大小超過 policy。
 - 415：媒體格式不符或損毀。
 - 422：欄位、日期、小數、行動歸屬、佐證／人工確認條件不符。
