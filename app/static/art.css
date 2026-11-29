@@ -9,13 +9,13 @@
 .world-plant{position:absolute;left:0;bottom:0;width:105px;z-index:1;pointer-events:none}
 .birth-egg.has-art{border:0;background:transparent;box-shadow:none;overflow:visible;border-radius:0}
 .has-art .birth-crack{display:none}
-.egg-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity 1.4s ease}
+.egg-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .35s ease}
 [data-stage="0"] .egg-rest,
 [data-stage="1"] .egg-fine,
 [data-stage="2"] .egg-deep,
 [data-stage="3"] .egg-open{opacity:1}
 @media(max-width:700px){.home-lumi{min-height:500px}.home-lumi .hero-copy{padding:16px;max-width:none}.home-lumi .lumi-art{height:255px;width:255px}.world-cabinet{width:125px}}
-@media(prefers-reduced-motion:reduce){.egg-layer{transition-duration:.4s}}
+@media(prefers-reduced-motion:reduce){.egg-layer{transition:none}}
 
 #audio-preferences{position:relative}
 #audio-preferences summary{cursor:pointer;font-size:14px}

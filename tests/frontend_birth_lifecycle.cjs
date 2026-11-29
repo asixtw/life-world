@@ -11,7 +11,11 @@ function setup(reduced = false, home = false, saved = new Map()) {
   const egg = {disabled: false, attributes: {}, addEventListener: (_, fn) => callbacks.push(fn), setAttribute(name, value) {this.attributes[name] = value;}};
   const status = {textContent: '', focus() {}}, lumi = {hidden: true}, enter = {hidden: true, focused: 0, focus() {this.focused++;}};
   const children = {'[data-birth-egg]': egg, '[data-birth-status]': status, '[data-birth-lumi]': lumi, '[data-birth-enter]': enter};
-  const root = {dataset: home ? {stage: '0', homeBirth: ''} : {stage: '0'}, isConnected: true, querySelector: name => children[name]};
+  if (home) delete children['[data-birth-enter]'];
+  children['.hero-copy h2'] = {};
+  children['.birth-prompt'] = {};
+  const stage = saved.get('lifeworld:home-hatch:synthetic-owner');
+  const root = {dataset: {stage: ['1', '2'].includes(stage) ? stage : '0'}, isConnected: true, querySelector: name => children[name]};
   const window = {matchMedia: () => ({matches: reduced}), setTimeout: (fn, ms) => {timers.push({fn, ms});}, WorldAudio: {play: event => sounds.push(event)}};
   const localStorage = {getItem: key => saved.get(key), setItem: (key,value) => saved.set(key,value)};
   vm.runInNewContext(source, {window, localStorage, document: {querySelector: () => root}, fetch: () => {throw new Error('孵化不得呼叫 API');}});
@@ -28,7 +32,7 @@ for (const reduced of [false, true]) test(`三次明確輸入、動畫鎖與最�
     h.click(); assert.equal(h.root.dataset.stage, String(stage)); assert.equal(h.egg.disabled, true);
     for (let i = 0; i < 100; i++) h.click();
     assert.equal(h.root.dataset.stage, String(stage)); assert.equal(h.timers.length, 1);
-    assert.equal(h.timers[0].ms, reduced ? 400 : 1400); assert.equal(h.enter.hidden, true);
+    assert.equal(h.timers[0].ms, reduced ? 250 : 650); assert.equal(h.enter.hidden, true);
     assert.deepEqual(h.sounds, ['egg-fine', 'egg-deep'].slice(0, stage)); h.tick();
     if (stage < 3) {assert.equal(h.egg.disabled, false); assert.equal(h.lumi.hidden, true);}
   }
@@ -56,24 +60,29 @@ test('既有顯示保留可讀狀態、三階段按鈕與美術 fallback 標記'
   assert.equal((html.match(/data-egg-art/g) || []).length, 4);
 });
 
-test('首頁減少動態時單擊立即揭露，重新載入不重播，標記依 owner 隔離', () => {
+test('首頁三段孵化可接續，完成後不重播，標記依 owner 隔離', () => {
   const saved = new Map();
   const h = setup(true, true, saved);
-  h.api.prepareHome('synthetic-owner');
+  const owner = 'synthetic-owner';
   const message = '今天也一起完成一件事吧。';
-  const pending = h.api.homeView('synthetic-owner', '<span>Lumi</span>', message);
-  assert.match(pending, /點一下，叫醒 Lumi/);
-  assert.ok(!pending.includes(message));
+  h.api.prepareHome(owner);
+  assert.match(h.api.homeView(owner, '<span>Lumi</span>', message), /data-stage="0"/);
   h.click();
-  assert.equal(h.lumi.hidden, false);
-  assert.equal(h.egg.hidden, true);
-  assert.equal(h.status.textContent, '我是 Lumi。先完成今天第一件事吧。');
-  assert.equal(h.timers.length, 0);
-  h.click();
-  assert.deepEqual(h.sounds, ['first-hatch']);
-  const reloaded = setup(true, true, saved).api;
-  const hatched = reloaded.homeView('synthetic-owner', '<span>Lumi</span>', message);
+  assert.equal(h.lumi.hidden, true);
+  assert.deepEqual(h.sounds, ['egg-fine']);
+  const reloaded = setup(true, true, saved);
+  assert.match(reloaded.api.homeView(owner, '<span>Lumi</span>', message), /data-stage="1"/);
+  assert.match(reloaded.api.view('<span>Lumi</span>', owner), /data-stage="1"/);
+  reloaded.click(); reloaded.tick(); reloaded.click();
+  assert.equal(saved.get('lifeworld:home-hatch:' + owner), '2');
+  assert.equal(reloaded.lumi.hidden, true);
+  reloaded.tick();
+  assert.equal(reloaded.lumi.hidden, false);
+  assert.equal(reloaded.egg.hidden, true);
+  assert.equal(reloaded.status.textContent, '你好，我是 Lumi。從現在起，我們一起慢慢走。');
+  assert.deepEqual(reloaded.sounds, ['egg-deep', 'first-hatch']);
+  const hatched = setup(true, true, saved).api.homeView(owner, '<span>Lumi</span>', message);
   assert.match(hatched, /<p>今天也一起完成一件事吧。<\/p>/);
-  assert.doesNotMatch(hatched, /我是 Lumi|點一下，叫醒 Lumi|data-birth-egg/);
-  assert.doesNotMatch(reloaded.homeView('another-owner', '<span>Lumi</span>', message), /點一下，叫醒 Lumi/);
+  assert.doesNotMatch(hatched, /data-birth-egg/);
+  assert.doesNotMatch(h.api.homeView('another-owner', '<span>Lumi</span>', message), /data-birth-egg/);
 });

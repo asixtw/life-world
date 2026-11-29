@@ -136,7 +136,7 @@ def test_cancel_pending_person_leaves_no_orphan(page):
     # 專注流程的離開入口回到紀錄；恢復全域導覽後仍能返回世界。
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     expect(page.locator('#nav')).to_be_visible()
-    page.locator('#nav').get_by_role('link',name='今天',exact=True).click()
+    page.locator('#nav').get_by_role('link',name='世界',exact=True).click()
     expect(page.locator('.today-habits')).to_be_visible()
     state=page.request.get(BASE+'/api/state').json()
     assert not state['people'] and not state['experiences'] and not state['drafts']

@@ -14,7 +14,9 @@ def test_home_rows_and_context(page,width,tmp_path):
     expect(rows.first).to_contain_text('1.25/1')
     expect(rows.first).to_contain_text('✓ 已完成')
     expect(page.get_by_text('累積積分 · 開發規則',exact=True)).to_have_count(0)
-    expect(page.get_by_label('繼續整理作品',exact=True)).to_have_count(0)
+    task = page.get_by_label('繼續整理作品', exact=True)
+    expect(task).to_have_count(1)
+    assert task.bounding_box()['y'] > rows.last.bounding_box()['y']
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.screenshot(path=str(tmp_path/f'home-{width}.png'),full_page=True)
     page.get_by_role('link',name='記錄其他進度',exact=True).click()

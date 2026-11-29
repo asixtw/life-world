@@ -60,10 +60,10 @@ def test_original_people_flow_views_sources_and_context(page, width):  # 驗證�
     errors=[]; page.on('pageerror',lambda e: errors.append(str(e)))  # 準備瀏覽器執行期間捕獲的 JavaScript 錯誤
     p, other, goal = seed(page)  # 建立隔離的虛構人物、目標、經歷與來源資料
     page.set_viewport_size({'width':width,'height':844 if width==390 else 1050})  # 切換驗收用手機或桌面視窗尺寸
-    expect(page.locator('#nav a')).to_have_count(3)
-    expect(page.locator('#world-relationships')).to_have_count(0)
+    expect(page.locator('#nav a')).to_have_count(4)
+    expect(page.locator('#world-relationships')).to_be_visible()
     shot(page, f'people-{width}-world.png')
-    page.goto(BASE + '/#people')
+    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()
     expect(page.locator('#connections-explorer')).to_be_visible()  # 交會已依最新決策取代星圖
     page.get_by_role('tab',name='收藏冊',exact=True).click()  # 人物管理仍由收藏冊進入
     expect(page.get_by_role('heading',name='我的人際關係')).to_be_visible()  # 原人物資訊架構保持可用

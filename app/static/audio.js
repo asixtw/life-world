@@ -1,71 +1,103 @@
-/* 先前 design-v1 合成迴圈偏吵、偏電子；改為柔和 kalimba／鐘聲風格的 48 kHz AAC，
- * 音效峰值約 -17 dBFS，背景為輕柔 pad（-22 dBFS）。頂欄一鍵開關預設關閉。
- * 只保存偏好；未核准素材不載入或播放。 */
+/* 只保存裝置偏好，並從核准清單載入音訊。背景音樂依素材樣本邊界循環。 */
 window.WorldAudio = (() => {
   const key='lifeworld-audio-preferences-v1';
-  let preferences={sound:false,music:false}, approved=Object.create(null), background=null, scene='login', unlocked=false, suspended=false;
-  const musicVolume = .14, fadeIn = .8, seam = .22, fadeOut = 280;
-  let retiring = null;
+  let preferences={sound:false,music:false}, approved=Object.create(null), scene='login', unlocked=false, suspended=false;
+  const musicVolume = .14, fadeIn = .8, fadeOut = .28, crossfade = 1.2;
+  let context, background, pendingMusic;
+  const buffers = new Map();
+  const retiring = new Set();
   const sounds=new Set(); // 僅追蹤本頁音軌；不存任何帳號或交易內容。
   try { const saved=JSON.parse(localStorage.getItem(key)||'null'); if(saved) preferences={sound:saved.sound===true,music:saved.music===true}; } catch (_) { /* 儲存失敗時仍可操作本頁開關。 */ }
 
-  // 停用、離頁和晚到的 play Promise 共用清理，確保聲音不會在取消後復活。
-  function release(voice) {
-    if(!voice)return;
-    voice.stopped=true;
+  // 停用、離頁和晚到的播放結果共用清理，確保取消後不會復活。
+  function release(voice, ended = false) {
+    if (!voice) return;
+    voice.stopped = true;
     if (voice.frame != null) window.cancelAnimationFrame(voice.frame);
-    if (retiring === voice) retiring = null;
+    retiring.delete(voice);
+    if (background === voice) background = null;
     sounds.delete(voice);
-    if(background===voice)background=null;
+    if (voice.source) {
+      voice.source.onended = null;
+      if (!ended) {
+        try { voice.source.stop(0); } catch (_) { /* 音源可能尚未 start。 */ }
+      }
+      voice.source.disconnect();
+      voice.gain?.disconnect();
+    }
+    if (!voice.audio) return;
     try { voice.audio.pause(); } catch (_) { /* 單一音軌失敗不可阻擋其他清理。 */ }
-    for(const name of ['ended','error']) {
-      try { voice.audio.removeEventListener?.(name,voice.cleanup); } catch (_) { /* 已失效的媒體仍繼續釋放。 */ }
-    }
-    try { voice.audio.removeAttribute?.('src');voice.audio.load?.(); } catch (_) { /* 無聲退路。 */ }
+    for (const name of ['ended', 'error']) voice.audio.removeEventListener?.(name, voice.cleanup);
+    try { voice.audio.removeAttribute?.('src'); voice.audio.load?.(); } catch (_) { /* 無聲退路。 */ }
   }
-  function stop(kind) {
-    if (!kind || kind === 'music') {
-      release(background);
-      release(retiring);
-    }
-    if(!kind||kind==='sound')for(const voice of [...sounds])release(voice);
+
+  function cancelMusicRequest() {
+    const request = pendingMusic;
+    pendingMusic = null;
+    release(request?.voice);
   }
-  // 依播放位置淡化原生循環首尾，避免每次循環累積計時誤差。
-  function shapeMusic(voice) {
-    const {audio} = voice;
-    function frame() {
-      if (voice.stopped) return;
-      const start = Math.max(0, audio.currentTime) / fadeIn;
-      const end = Number.isFinite(audio.duration) ? (audio.duration - audio.currentTime) / seam : 1;
-      audio.volume = musicVolume * Math.max(0, Math.min(1, start, end));
-      voice.frame = window.requestAnimationFrame(frame);
-    }
-    frame();
+
+  function stop() {
+    cancelMusicRequest();
+    release(background);
+    for (const voice of retiring) release(voice);
+    for (const voice of [...sounds]) release(voice);
   }
-  function fadeBackground() {
-    const voice = background;
-    release(retiring);
-    if (!voice?.started) {
-      release(voice);
+
+  function fade(voice, target, seconds, now) {
+    if (voice.source) {
+      const gain = voice.gain.gain;
+      // 換場可能打斷淡入。用原排程推算接續處的音量，避免重新設值時跳變。
+      const previous = voice.ramp;
+      const progress = previous ? Math.min(1, Math.max(0, (now - previous.start) / previous.seconds)) : 0;
+      const from = previous ? previous.from + progress * (previous.to - previous.from) : 0;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(from, now);
+      gain.linearRampToValueAtTime(target, now + seconds);
+      voice.ramp = {from, to: target, start: now, seconds};
+      if (target === 0) voice.source.stop(now + seconds);
       return;
     }
-    background = null;
-    retiring = voice;
-    window.cancelAnimationFrame(voice.frame);
-    const volume = voice.audio.volume;
+    // 原生播放器只在切換時調音量；循環播放期間沒有逐幀處理。
+    if (voice.frame != null) window.cancelAnimationFrame(voice.frame);
+    const from = voice.audio.volume;
     let start;
-    function frame(now) {
+    function frame(time) {
       if (voice.stopped) return;
-      start ??= now;
-      const fraction = (now - start) / fadeOut;
-      if (fraction >= 1) release(voice);
-      else {
-        voice.audio.volume = volume * (1 - fraction);
-        voice.frame = window.requestAnimationFrame(frame);
-      }
+      start ??= time;
+      const progress = Math.min(1, (time - start) / (seconds * 1000));
+      voice.audio.volume = from + progress * (target - from);
+      if (progress < 1) voice.frame = window.requestAnimationFrame(frame);
+      else if (target === 0) release(voice);
     }
     voice.frame = window.requestAnimationFrame(frame);
   }
+
+  function fadeBackground(seconds, now = context?.currentTime) {
+    if (!background) return;
+    const voice = background;
+    background = null;
+    retiring.add(voice);
+    fade(voice, 0, seconds, now);
+  }
+
+  function quietMusic() {
+    cancelMusicRequest();
+    if (context && context.state !== 'running') {
+      release(background);
+      for (const voice of retiring) release(voice);
+      return;
+    }
+    const now = context?.currentTime;
+    // 靜音可縮短進行中的換場淡出，已接近停止的音軌維持原排程。
+    for (const voice of retiring) {
+      if (!voice.source || voice.ramp.start + voice.ramp.seconds > now + fadeOut) {
+        fade(voice, 0, fadeOut, now);
+      }
+    }
+    fadeBackground(fadeOut, now);
+  }
+
   function canPlay(asset) {
     return asset?.approved===true&&preferences[asset.kind]&&!suspended&&!document.hidden;
   }
@@ -84,10 +116,14 @@ window.WorldAudio = (() => {
   }
   function set(kind,value) {
     if(!['sound','music'].includes(kind))return;
+    const changed = preferences[kind] !== (value === true);
     preferences[kind]=value===true;
-    if (!preferences[kind] && kind === 'music') fadeBackground();
-    else if (!preferences[kind]) stop(kind);
-    else if(kind==='music')resumeMusic();
+    if (kind === 'music') {
+      if (preferences.music) resumeMusic();
+      else if (changed) quietMusic();
+    } else if (!preferences.sound) {
+      for (const voice of [...sounds]) release(voice);
+    }
     try { localStorage.setItem(key,JSON.stringify(preferences)); } catch (_) { /* 偏好儲存不可阻塞產品交易。 */ }
     const host=document.querySelector('#audio-preferences');
     if(host)for(const input of host.querySelectorAll('[data-audio]'))input.checked=preferences[input.dataset.audio];
@@ -98,50 +134,158 @@ window.WorldAudio = (() => {
     if(preferences.sound){set('sound',false);set('music',false);}
     else {set('sound',true);void play('ui-tap');}
   }
+  function mediaVoice(asset, volume) {
+    const audio = new Audio(asset.url);
+    const voice = {audio, asset};
+    voice.cleanup = () => release(voice);
+    audio.volume = volume;
+    audio.loop = asset.kind === 'music';
+    for (const name of ['ended', 'error']) audio.addEventListener?.(name, voice.cleanup);
+    return voice;
+  }
+
+  function getContext() {
+    if (context !== undefined) return context;
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    try { context = AudioContext ? new AudioContext() : null; }
+    catch (_) { context = null; }
+    return context;
+  }
+
+  function loadBuffer(asset, clock) {
+    if (!buffers.has(asset.url)) {
+      const pending = fetch(asset.url, {redirect: 'error'}).then(response => {
+        if (!response.ok) throw new Error('BGM request failed');
+        return response.arrayBuffer();
+      }).then(data => clock.decodeAudioData(data));
+      buffers.set(asset.url, pending);
+      // 載入失敗可在下次手勢重試，失效清單的請求不可刪除新清單的快取。
+      void pending.catch(() => {
+        if (buffers.get(asset.url) === pending) buffers.delete(asset.url);
+      });
+    }
+    return buffers.get(asset.url);
+  }
+
+  function startBuffer(voice, clock, buffer) {
+    const {asset} = voice;
+    // AAC 的 edit list 處理編碼起始延遲；尾端一律依核准長度裁切。
+    // decodeAudioData 可能依裝置取樣率重取樣，循環接點對齊解碼後的樣本。
+    const rate = buffer.sampleRate;
+    const start = Math.round((asset.loop_start_seconds ?? 0) * rate);
+    const end = asset.loop_seconds == null ? buffer.length : start + Math.round(asset.loop_seconds * rate);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > buffer.length + 1) {
+      throw new Error('Invalid BGM loop bounds');
+    }
+    const source = voice.source = clock.createBufferSource();
+    const gain = voice.gain = clock.createGain();
+    gain.gain.value = 0;
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = start / rate;
+    source.loopEnd = Math.min(end, buffer.length) / rate;
+    source.onended = () => release(voice, true);
+    source.connect(gain);
+    gain.connect(clock.destination);
+    source.start(0, source.loopStart);
+  }
+
+  function playMusic(event, asset) {
+    if (pendingMusic?.asset === asset) return pendingMusic.pending;
+    cancelMusicRequest();
+    if (background?.asset === asset) return true;
+
+    const request = {asset};
+    pendingMusic = request;
+    const stillWanted = () => pendingMusic === request && approved[event] === asset && canPlay(asset);
+    request.pending = (async () => {
+      try {
+        const clock = getContext();
+        if (clock) {
+          if (clock.state !== 'running') await clock.resume();
+          if (!stillWanted()) return false;
+          const buffer = await loadBuffer(asset, clock);
+          if (!stillWanted()) return false;
+          request.voice = {asset};
+          startBuffer(request.voice, clock, buffer);
+        } else {
+          request.voice = mediaVoice(asset, 0);
+          await request.voice.audio.play();
+          if (!stillWanted() || request.voice.stopped) {
+            release(request.voice);
+            return false;
+          }
+        }
+
+        // 保留舊曲至新曲可播，再以同一個音訊時鐘排程交疊淡化。
+        const duration = background ? crossfade : fadeIn;
+        const now = clock?.currentTime;
+        fadeBackground(duration, now);
+        background = request.voice;
+        fade(background, musicVolume, duration, now);
+        return true;
+      } catch (_) {
+        release(request.voice);
+        if (stillWanted()) fadeBackground(fadeOut);
+        return false;
+      } finally {
+        if (pendingMusic === request) pendingMusic = null;
+      }
+    })();
+    return request.pending;
+  }
+
   async function play(event) {
-    const asset=approved[event];
-    if (!canPlay(asset) || (asset.kind === 'music' && !unlocked)) return false;
-    if(asset.kind==='music'&&background?.asset===asset)return background.pending;
+    const asset = approved[event];
+    if (!canPlay(asset)) return false;
+    if (asset.kind === 'music') return unlocked ? playMusic(event, asset) : false;
     let voice;
     try {
-      if (asset.kind === 'music' && background) fadeBackground();
       // 快速連點不建立無上限重疊音效；保留最多八條，先釋放最舊者。
-      else if(asset.kind==='sound' && sounds.size>=8)release(sounds.values().next().value);
-      const audio=new Audio(asset.url);
-      voice={audio,asset,stopped:false,cleanup:null,pending:null};
-      voice.cleanup=()=>release(voice);
-      audio.volume = asset.kind === 'music' ? 0 : event === 'ui-tap' ? .24 : .34;
-      audio.loop=asset.kind==='music';
-      for(const name of ['ended','error'])audio.addEventListener?.(name,voice.cleanup);
-      if(asset.kind==='music')background=voice;else sounds.add(voice);
-      voice.pending=Promise.resolve(audio.play()).then(()=>{
-        // 只接受仍有效的同一素材與偏好，過期成功不能蓋過較新的路由。
-        if(voice.stopped||approved[event]!==asset||!canPlay(asset)) {release(voice);return false;}
-        if (asset.kind === 'music') {
-          voice.started = true;
-          shapeMusic(voice);
-        }
-        return true;
-      },()=>{release(voice);return false;});
-      return await voice.pending;
-    } catch (_) {release(voice);return false;} // 拒絕／素材失敗只跳過聲音，不影響保存。
+      if (sounds.size >= 8) release(sounds.values().next().value);
+      voice = mediaVoice(asset, event === 'ui-tap' ? .24 : .34);
+      sounds.add(voice);
+      await voice.audio.play();
+      if (voice.stopped || approved[event] !== asset || !canPlay(asset)) {
+        release(voice);
+        return false;
+      }
+      return true;
+    } catch (_) { release(voice); return false; } // 播放失敗不影響產品交易。
   }
+
   // 撤銷清單即停止舊音軌；只允許明確核准、同源、固定目錄的素材。
   function configure(manifest) {
-    stop();approved=Object.create(null);
+    stop();buffers.clear();approved=Object.create(null);
     const assets=manifest?.assets;
     for(const [event,asset] of Object.entries(assets&&typeof assets==='object'?assets:{})) {
-      if(asset&&asset.approved===true&&['sound','music'].includes(asset.kind)&&typeof asset.url==='string'&&/^\/static\/audio\/[a-z0-9._-]+\.(wav|mp3|ogg|m4a)$/.test(asset.url))approved[event]={...asset};
+      if(asset&&asset.approved===true&&['sound','music'].includes(asset.kind)&&typeof asset.url==='string'&&asset.url===asset.url.trim()&&/^\/static\/audio\/[a-z0-9._-]+\.(wav|mp3|ogg|m4a)$/.test(asset.url))approved[event]={...asset};
     }
     resumeMusic(); // 清單晚於第一次手勢抵達時，仍沿用當前場景與使用者偏好。
   }
   function route(path) {
     const next=['welcome','profile','intro','tutorial'].includes(path)?'login':(path==='goal-new'||path.startsWith('start/'))?'goals':'world';
-    if (next !== scene && background) fadeBackground();
-    scene=next;resumeMusic();
+    scene = next;
+    if (!canPlay(approved[scene])) {
+      cancelMusicRequest();
+      fadeBackground(fadeOut);
+    }
+    resumeMusic();
   }
-  function unlock() {unlocked=true;resumeMusic();}
-  document.addEventListener('pointerdown',unlock);
+  function unlock() {
+    unlocked = true;
+    // 裝置中斷或手勢較晚生效時，以目前手勢喚回已有的時鐘。
+    if (context && (background || pendingMusic) && preferences.music && !suspended &&
+        !document.hidden && context.state !== 'running') void context.resume().catch(() => {});
+    resumeMusic();
+  }
+  document.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse') unlock();
+  });
+  // 觸控與手寫筆的使用者啟用在放開時才生效。
+  document.addEventListener('pointerup', event => {
+    if (event.pointerType !== 'mouse') unlock();
+  });
   document.addEventListener('keydown',unlock);
   document.addEventListener('click', event => {
     if (event.target.closest?.('#sound-toggle')) {toggleMaster();return;}
@@ -164,7 +308,13 @@ window.WorldAudio = (() => {
   function mount() {
     const host=document.querySelector('#audio-preferences');if(!host)return;
     host.innerHTML='<summary>聲音設定</summary><div class="audio-panel"><label><input type="checkbox" data-audio="sound"> 音效</label> <label><input type="checkbox" data-audio="music"> 音樂</label><p class="small muted">分別控制音效與背景音樂；設定只保存在這台裝置。</p></div>';
-    for(const input of host.querySelectorAll('[data-audio]')) {input.checked=preferences[input.dataset.audio];input.addEventListener('change',()=>set(input.dataset.audio,input.checked));}
+    for (const input of host.querySelectorAll('[data-audio]')) {
+      input.checked = preferences[input.dataset.audio];
+      input.addEventListener('change', event => {
+        if (event.isTrusted && input.dataset.audio === 'music' && input.checked) unlocked = true;
+        set(input.dataset.audio, input.checked);
+      });
+    }
     syncToggle();
   }
   document.addEventListener('DOMContentLoaded',()=>{mount();syncToggle();fetch('/static/audio-approved.json').then(r=>r.ok?r.json():{}).then(configure).catch(()=>{});});

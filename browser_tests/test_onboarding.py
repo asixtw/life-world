@@ -5,15 +5,15 @@ from datetime import date, timedelta
 import pytest
 from playwright.sync_api import expect
 
+from intro_support import dismiss_intro
 from test_journey import BASE, page
 
 
 @pytest.mark.parametrize('width,reduced', [(390, 'reduce'), (1440, 'no-preference')])
-def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
+def test_first_goal_home_hatch_and_four_tabs(page, width, reduced):
     page.set_viewport_size({'width': width, 'height': 844})
     page.emulate_media(reduced_motion=reduced)
     page.goto(BASE)
-    from intro_support import dismiss_intro
     dismiss_intro(page)
     page.get_by_role('link', name='我已經有帳號').click()
     expect(page.locator('#login-form')).to_be_visible()
@@ -82,7 +82,7 @@ def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
     notice.get_by_text('了解更多').click()
 
     lumi = page.locator('.today-lumi')
-    egg = lumi.get_by_role('button', name='點一下，叫醒 Lumi')
+    egg = lumi.get_by_role('button', name='輕觸目標蛋，出現細裂痕')
     expect(egg).to_be_visible()
     art = egg.locator('.egg-rest')
     expect(art).to_be_visible()
@@ -90,11 +90,12 @@ def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
     egg_box, card_box = art.bounding_box(), lumi.bounding_box()
     assert egg_box['height'] >= 96
     assert abs((egg_box['x'] + egg_box['width'] / 2) - (card_box['x'] + card_box['width'] / 2)) <= 2
-    copy = lumi.locator('.hero-copy p')
-    expect(copy).to_have_text('點一下，叫醒 Lumi')
+    copy = lumi.locator('.hero-copy p:not(.birth-prompt)')
+    expect(lumi.locator('.birth-prompt')).to_have_text('每次輕觸，讓裂痕慢慢展開；第三次，迎接 Lumi。')
     prompt_size = copy.evaluate('(p) => getComputedStyle(p).fontSize')
-    egg.click()
-    expect(copy).to_have_text('我是 Lumi。先完成今天第一件事吧。')
+    for _ in range(3):
+        lumi.locator('[data-birth-egg]').click()
+    expect(copy).to_have_text('你好，我是 Lumi。從現在起，我們一起慢慢走。')
     expect(copy).to_have_count(1)
     page.reload()
     expect(egg).to_have_count(0)
@@ -104,10 +105,10 @@ def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
     expect(copy).to_have_css('font-size', prompt_size)
 
     nav = page.get_by_role('navigation', name='主要導覽')
-    expect(nav.get_by_role('link')).to_have_count(3)
-    for name in ('今天', '目標', '紀錄'):
+    expect(nav.get_by_role('link')).to_have_count(4)
+    for name in ('世界', '目標', '紀錄', '關係'):
         expect(nav.get_by_role('link', name=name, exact=True)).to_be_visible()
-    expect(nav.get_by_role('link', name='今天')).to_have_attribute('aria-current', 'page')
+    expect(nav.get_by_role('link', name='世界')).to_have_attribute('aria-current', 'page')
     nav.get_by_role('link', name='紀錄').click()
     history = page.get_by_role('heading', name='收藏每一段真實。')
     expect(history).to_be_visible()
@@ -118,7 +119,7 @@ def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
         localStorage.setItem('lifeworld:deleted-draft-media-cleanup',
             JSON.stringify([{owner, id: 'synthetic-deleted-draft'}]));
     }''', me['owner_id'])
-    nav.get_by_role('link', name='今天').click()
+    nav.get_by_role('link', name='世界').click()
     expect(lumi).to_be_visible()
     nav.get_by_role('link', name='紀錄').click()
     expect(retry).to_be_visible()
@@ -148,7 +149,6 @@ def test_weekly_example_schedules_only_monday_wednesday_friday(page):
     page.set_viewport_size({'width': 390, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
     page.goto(BASE)
-    from intro_support import dismiss_intro
     dismiss_intro(page)
     for label in ('開始我的目標', '每週運動 3 次', '下一步', '30 天', '就這樣開始'):
         page.get_by_role('button', name=label, exact=True).click()
@@ -169,3 +169,18 @@ def test_weekly_example_schedules_only_monday_wednesday_friday(page):
     scheduled = 3 * sum(day <= week_end.isoformat() for day in expected)
     weekly = page.get_by_role('region', name='本週任務')
     expect(weekly).to_contain_text(f'已確認 0／安排 {scheduled} 次')
+
+
+def test_guest_start_shows_busy_before_session_response(page):
+    page.goto(BASE)
+    dismiss_intro(page)
+    held = []
+    page.route('**/api/auth/guest?*', lambda route: held.append(route))
+    start = page.locator('[data-action="guest"]')
+    start.click()
+    expect(start).to_have_attribute('aria-busy', 'true', timeout=300)
+    expect(start).to_have_attribute('data-busy-label', '正在準備…')
+    expect(start).to_be_disabled()
+    assert len(held) == 1
+    held[0].continue_()
+    expect(page.locator('#start-form')).to_be_visible()

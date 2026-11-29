@@ -39,7 +39,7 @@ def test_incomplete_known_role_restores_locally_without_default_or_extra_card(pa
     p,_=seed(page);record(page,'尚未選完人物角色的記錄。')
     page.get_by_role('button',name='選擇既有人物',exact=True).click();page.locator('[data-workflow-pick="'+p['id']+'"]').click()
     key=page.locator('[data-workflow-person]').get_attribute('data-row-key')
-    page.locator('#nav').get_by_role('link',name='今天',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
+    page.locator('#nav').get_by_role('link',name='世界',exact=True).click();page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
     expect(page.locator('.today-habits')).to_be_visible()
     other=page.context.new_page()
     try:

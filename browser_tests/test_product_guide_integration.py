@@ -191,9 +191,10 @@ def test_full_new_user_goal_record_confirm_and_install_offer(guide_app):
             assert connection.execute('SELECT count(*) FROM experiences').fetchone()[0]==0
         page.get_by_role('button', name='就這樣開始').click()
         expect(page).to_have_url(__import__('re').compile(r'#world$'))
-        wake=page.get_by_role('button', name='點一下，叫醒 Lumi')
-        if wake.count():
-            wake.click()
+        egg = page.locator('[data-birth-egg]')
+        for _ in range(3):
+            egg.click()
+        expect(page.locator('[data-birth-lumi]')).to_be_visible()
         page.goto(base+'/#record')
         expect(page.locator('[data-guide-context]')).to_contain_text('記下真實發生的事')
         raw='合成資料：今天真的讀了十分鐘，留下自己的心得。';page.locator('#raw-text').fill(raw)
@@ -298,6 +299,10 @@ def test_fixed_example_reveals_without_ai_or_writes(guide_app):
         shots(page,'390-example-revealed.png')
         page.get_by_role('button',name='看看接下來會發生什麼',exact=True).click()
         expect(page.locator('.guide-room')).to_be_visible()
-        page.get_by_role('button',name='開始我的世界',exact=True).click()
-        assert posts==[]
+        assert posts == []
+        with page.expect_response('**/api/onboarding/events') as event:
+            page.get_by_role('button',name='開始我的世界',exact=True).click()
+        # 固定示例全程零寫入；進歡迎頁後只會送出原有的匿名落地指標。
+        assert event.value.status == 204 and event.value.request.post_data_json['event'] == 'landing'
+        assert posts == [base + '/api/onboarding/events']
         video=page.video;context.close();video.save_as(str(OUT/'product-guide-example.webm'));browser.close()

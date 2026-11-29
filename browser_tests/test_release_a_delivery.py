@@ -4,6 +4,7 @@ from datetime import date,timedelta
 from pathlib import Path
 import pytest
 from playwright.sync_api import sync_playwright,expect
+from intro_support import dismiss_intro
 from test_journey import fill_followups
 
 @pytest.fixture(scope='module')
@@ -34,7 +35,7 @@ def test_core_goal_submission_and_readback(base,date_method,tmp_path):
     with sync_playwright() as pw:
         browser=pw.chromium.launch();page=browser.new_page(locale='zh-TW',viewport={'width':390 if date_method=='quick' else 1280,'height':1000})
         page.set_default_timeout(8000)
-        page.goto(base);page.get_by_role('button',name='開始我的目標').click()
+        page.goto(base);dismiss_intro(page);page.get_by_role('button',name='開始我的目標').click()
         expect(page.locator('#start-form')).to_be_visible()
         page.evaluate("location.hash = 'profile'")
         page.locator('#profile-name').fill('合成ReleaseA');page.locator('#bio').fill('合成閱讀驗收')

@@ -81,8 +81,8 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     const action=edit.decision,minimum=action==='extend'?add(goal.deadline,1):edit.today; // 新期限不能縮短。
     return `<form id="goal-review-form" class="card"><h2>${action==='setup'?'補齊這次挑戰':action==='schedule'?'調整未來安排':'延長挑戰'}</h2><input type="hidden" name="decision" value="${action}">${action!=='schedule'?`<div class="field"><label for="review-deadline">新的截止日</label><input id="review-deadline" name="deadline" type="date" min="${minimum>edit.today?minimum:edit.today}" required value="${esc(edit.deadline)}"></div>`:''}${edit.deadline?edit.actions.map((a,i)=>`<details ${i===(edit.openHabit??0)?'open':''}><summary data-gj="open-habit" data-index="${i}">${esc(a.title)} · 檢視安排</summary>${habitFields(a,i)}${calendar(a,i,edit.today,edit.deadline,'review')}</details>`).join(''):'<p>先選截止日，再安排三個習慣。</p>'}<section class="callout" id="habit-change-summary" aria-live="polite">${changeSummary()}</section>${edit.conflict?'<button type="button" class="secondary" data-gj="reload-review">載入最新版本並重新核對</button>':''}<div class="field"><label for="review-reflection">想留下的回顧（選填）</label><textarea id="review-reflection" name="reflection" maxlength="4000">${esc(edit.reflection||'')}</textarea></div><label class="check-line"><input type="checkbox" name="confirmed" required ${edit.confirmed?'checked':''}>我已檢視截止日、三個習慣與生效日；名稱僅更正、不改變習慣用途。</label><div class="button-row"><button class="primary">確認保存安排</button><button type="button" class="secondary" data-gj="cancel-review">返回目標</button></div></form>`; // 失敗時保留輸入，不默默更新。
   } // 結束回顧編輯器。
-  async function detail(id,localEdit=false) { // 真正讀取後端狀態，不只隱藏按鈕。
-    let goal;try{goal=localEdit&&edit?.id===id&&viewed?.id===id?viewed:await api('/goals/'+encodeURIComponent(id));}catch(error){if([401,403,404].includes(error.status))throw error;goal=state.world?.goals.find(g=>g.id===id);if(!goal)throw error;}viewed=goal; // 每次進入重新判斷到期。
+  async function detail(id,localEdit=false,knownGoal=null) { // 真正讀取後端狀態，不只隱藏按鈕。
+    let goal;try{goal=knownGoal || (localEdit&&edit?.id===id&&viewed?.id===id?viewed:await api('/goals/'+encodeURIComponent(id)));}catch(error){if([401,403,404].includes(error.status))throw error;goal=state.world?.goals.find(g=>g.id===id);if(!goal)throw error;}viewed=goal; // 每次進入重新判斷到期。
     const current=open(goal),pending=goal.pending_contributions,mode=edit?.id===id?edit.decision:null; // 保留此目標失敗後的編輯。
     const period=goal.deadline?`${goal.start_date} ～ ${goal.deadline} · ${goal.schedule_timezone}`:'舊目標尚未確認截止日，請先補設定。'; // 不替舊資料猜日期。
     const header=heading(goal.title,period,current?link('record?goal='+goal.id,'記錄本次行動','primary'):''); // 歷史不導向正式貢獻。
@@ -97,6 +97,10 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     return DashboardUI.view(vm,goal)+`<div class="stack space-top">${schedules}<section id="gd-records" tabindex="-1">${ended?`<p class="tag">${goal.end_reason==='expired'?'到期未完成':'提前結束'}</p>`:''}${controls}${pendingHTML}${completion}${goal.reviews.length?`<section class="card"><h2>回顧紀錄</h2>${goal.reviews.map(r=>`<p>${esc(time(r.created_at))} · ${{extend:'延長挑戰',setup:'補齊設定',schedule:'修改未來安排',end:'結束挑戰'}[r.decision]} ${esc(r.reflection)}</p>`).join('')}</section>`:''}</section></div>`;
 
   } // 結束目標詳情。
+  function storeGoal(goal) {
+    const world = state.world;
+    if (world) world.goals = [goal, ...world.goals.filter(item => item.id !== goal.id)];
+  }
   async function submit(form) { // 接入 App 共用提交與錯誤處理。
     if(form.id==='goal-form') { // 只在最後一步正式建立。
       capture(form);const d=load(); // 保存本次輸入。
@@ -106,27 +110,34 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
         d.step++;save();state.dirty=false;await render({localGoalEdit:true});return true; // 進下一步並保留草稿。
       } // 所有步驟通過才提交。
       const body={request_id:d.request_id,title:d.title,outcome:d.outcome,deadline:d.deadline,actions:d.actions.map(({title,unit,per_occurrence,dates,weekdays,cycle})=>({title,unit,per_occurrence,dates:[...dates].sort(),weekdays,cycle}))}; // 不把游標或畫面狀態送進 API。
-      const hatched=state.me.lumi_hatched,goal=await api('/goals',{method:'POST',body}); // 相同草稿重試沿用 ID。
+      const hatched=state.me.lumi_hatched;
+      if (!hatched) BirthUI.prepareHome(state.me.owner_id);
+      const goal=await api('/goals',{method:'POST',body}); // 相同草稿重試沿用 ID。
       try {localStorage.removeItem(key());} catch {} // 正式成功後才清草稿。
       state.guestSaveNoticePending=true; // 只有server成功保存後，在下一畫面提醒Guest保存期限。
-      draft=null;edit=null;await refresh();navigate(hatched?'goal/'+goal.id:'birth');return true; // 只有首次顯示 Lumi 誕生。
+      draft=null;edit=null;
+      state.me.lumi_hatched = true;
+      storeGoal(goal);
+      navigate(hatched?'goal/'+goal.id:'birth', {reuseWorld:true, knownGoal:goal});
+      return true; // 只有首次顯示 Lumi 誕生。
     } // 其他表單使用回顧流程。
     if(!['goal-review-form','goal-end-form'].includes(form.id)&&!form.matches('.pending-accept-form')) return false; // 不攔截經歷或人物表單。
-    const id=state.route.split('?')[0].split('/')[1],goal=await api('/goals/'+id),f=new FormData(form); // 先讀取當前可見版本。
-    const revision=edit?.id===id?edit.revision:viewed?.id===id?viewed.revision:goal.revision; // 採使用者開始編輯時的版本。
-    if(form.matches('.pending-accept-form')) {const body={expected_revision:revision,quantity:f.get('quantity'),confirmed:f.has('confirmed')};await api('/goals/'+id+'/pending/'+form.dataset.pending+'/accept',{method:'POST',body:{...body,request_id:requestId('pending:'+form.dataset.pending,body)}});} // 補計不重送經歷。
+    const id=state.route.split('?')[0].split('/')[1],f=new FormData(form);
+    const revision=edit?.id===id?edit.revision:viewed?.id===id?viewed.revision:(await api('/goals/'+id)).revision; // 採使用者開始編輯時的版本。
+    let updated;
+    if(form.matches('.pending-accept-form')) {const body={expected_revision:revision,quantity:f.get('quantity'),confirmed:f.has('confirmed')};updated=await api('/goals/'+id+'/pending/'+form.dataset.pending+'/accept',{method:'POST',body:{...body,request_id:requestId('pending:'+form.dataset.pending,body)}});} // 補計不重送經歷。
     else { // 延長、設定與結束。
       const decision=form.id==='goal-end-form'?'end':edit.decision; // 只有明確結束才關閉挑戰。
       const body={decision,expected_revision:revision,confirmed:f.has('confirmed'),reflection:f.get('reflection')||''}; // 保存回顧感想。
       if(decision!=='end') {edit.reflection=body.reflection;edit.confirmed=body.confirmed;body.deadline=edit.deadline;body.schedules=edit.actions.map(a=>({action_id:a.id,dates:a.dates,weekdays:a.weekdays,cycle:a.cycle,title:a.title,per_occurrence:a.next_quantity,expected_effective_from:add(edit.today,1)}));} // 失敗保留三個安排。
-      try { await api('/goals/'+id+'/review',{method:'POST',body:{...body,request_id:requestId('goal-review:'+id,body)}}); }
+      try { updated=await api('/goals/'+id+'/review',{method:'POST',body:{...body,request_id:requestId('goal-review:'+id,body)}}); }
       catch(error) {
         if(['revision_conflict','effective_date_changed'].includes(error.code) && edit) {edit.conflict=true;edit.confirmed=false;await render({localGoalEdit:true});}
         throw error;
       } // 衝突保留草稿，不能自動用新版號重送。
 
     } // 成功後刷新。
-    edit=null;state.dirty=false;await refresh();await render({localGoalEdit:true});toast('已保存；真實投入與既有積分都保留。');return true; // 不以結束發獎。
+    edit=null;state.dirty=false;storeGoal(updated);await render({localGoalEdit:true,knownGoal:updated});toast('已保存；真實投入與既有積分都保留。');return true; // 不以結束發獎。
   } // 結束共用提交。
   document.addEventListener('input',event=>{const form=event.target.closest('#goal-form');if(form) capture(form);if(edit&&event.target.id==='review-reflection')edit.reflection=event.target.value;
     if(edit&&event.target.dataset.habitField) {
@@ -137,8 +148,10 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
   document.addEventListener('change',event=>{if(event.target.id==='review-deadline'&&edit){edit.deadline=event.target.value;edit.confirmed=false;state.dirty=false;render({localGoalEdit:true}).catch(showError);}}); // 期限改變後重新顯示日期供確認。
   document.addEventListener('click',async event=>{ // 只處理明確標記的目標控制項。
     const target=event.target.closest('[data-gj]');if(!target||target.disabled||target.dataset.mode==='start')return; // 忽略其他模組與停用日期。
+    const action=target.dataset.gj;
+    const release=['extend','setup','schedule','end','reload-review'].includes(action) ? busyControl(target) : () => {};
     try { // 操作失敗保持目前畫面。
-      capture($('#goal-form'));const action=target.dataset.gj; // 先保存可見欄位。
+      capture($('#goal-form')); // 先保存可見欄位。
       // 快捷日期使用伺服器的Owner當地今天；不預填、不自動提交，仍由使用者核對。
       if(action==='deadline-offset'){const d=load();d.deadline=add(today(),Number(target.dataset.days));save();state.dirty=false;await render({localGoalEdit:true});$('#goal-deadline')?.focus();return;}
       if(action==='focus-complete'){const section=$('#goal-completion');section?.focus({preventScroll:true});section?.scrollIntoView({block:'start'});return;} // 成果主要入口導向可接續的操作區。
@@ -159,6 +172,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       changeCalendar(target,a,start,end,reviewing);
       if(!reviewing)save();state.dirty=false;await render({localGoalEdit:true});document.querySelector(`[data-gj="${action}"][data-index="${target.dataset.index}"]${target.dataset.date?'[data-date="'+target.dataset.date+'"]':''}`)?.focus({preventScroll:true});window.scrollTo(0,position); // 同時保留日期與可見週期。
     } catch(error){showError(error);} // 不清空使用者設定。
+    finally {release();}
   }); // 結束日期與導覽事件。
   return {form,list,detail,submit,open,labels,today,capture,add,allDays,calendar,changeCalendar,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
 })(); // 不建立另一個路由系統或資料庫。

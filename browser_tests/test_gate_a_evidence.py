@@ -13,7 +13,7 @@ ART=Path(os.environ.get('LIFEWORLD_UX_ARTIFACT_DIR',str(Path(__file__).resolve()
 
 def shot(page,width,name):
     """保留完整頁面；先等短暫提示消失，避免截圖遮住主要操作。"""
-    expect(page.locator('#toast')).not_to_have_class('visible')
+    expect(page.locator('#toast')).not_to_have_class('visible', timeout=15000)
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.screenshot(path=str(ART/f'{width}-{name}.png'),full_page=not name.startswith('preview'))
 
@@ -76,7 +76,11 @@ def test_gate_a_full_flow_video_and_readback(width):
             page.locator('#summary').fill('閱讀交流，整理人物小安親口告知的資訊；小明僅為原文提及。')
             shot(page,width,'step4-before-review')
             draft_id=page.evaluate('state.draft.id')
-            page.get_by_role('button',name='保存核對草稿並離開',exact=True).click()
+            with page.expect_response(lambda response: response.url.endswith('/api/drafts/' + draft_id)
+                                      and response.request.method == 'PUT') as save:
+                page.get_by_role('button',name='保存核對草稿並離開',exact=True).click()
+            assert save.value.ok
+            expect(page.get_by_role('heading', name='收藏每一段真實。')).to_be_visible()
             page.goto(BASE+'/#review/'+draft_id);page.reload();expect(page.locator('#review-form')).to_be_visible()
             saved=page.request.get(BASE+'/api/drafts/'+draft_id).json()['review']
             assert len(saved['person_candidates'])==4 and len(saved['birthday_candidates'])==1 and len(saved['employment_candidates'])==2

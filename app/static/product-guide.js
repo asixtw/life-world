@@ -53,7 +53,12 @@ const ProductGuideUI = (() => {
     const [id,title,copy,detail]=topics.find(t=>t[0]===topic),aside=document.createElement('aside');
     aside.className='guide-context callout';aside.dataset.guideContext=id;aside.setAttribute('aria-label','操作提示');
     aside.innerHTML=`<strong>${title}</strong><p>${copy}</p><details><summary>看看閱讀示例</summary><p>${detail}</p><small>示例不會自動填入或建立資料。</small></details><div class="button-row"><button type="button" class="text-button" data-guide-dismiss="${id}">知道了</button><button type="button" class="text-button" data-guide-pause>稍後繼續</button></div>`;
-    const anchor=document.querySelector('#goal-form,#start-form,#record-form,#review-form');if(anchor)anchor.before(aside);else document.querySelector('#app').prepend(aside);
+    const world = path === 'world' ? document.querySelector('.today-page') : null;
+    const form = document.querySelector('#goal-form,#start-form,#record-form,#review-form');
+    // 先讓世界首屏顯示 Lumi 和快速確認，保留可自行展開的操作提示。
+    if (world) world.after(aside);
+    else if (form) form.before(aside);
+    else document.querySelector('#app').prepend(aside);
     document.dispatchEvent(new Event('lifeworld:guide-rendered'));
   }
   function offerInstall(){
@@ -80,8 +85,15 @@ const ProductGuideUI = (() => {
     if(button.hasAttribute('data-guide-start')){change({started:true,paused:false});c.navigate(nextAction());return;}
     if(button.hasAttribute('data-guide-return'))c.navigate(resume());
   });
-  document.addEventListener('keydown',event=>{if(event.key==='Escape'){const menu=document.querySelector('.intro-menu[open]');if(menu){menu.removeAttribute('open');menu.querySelector('summary').focus();}}});
-  document.addEventListener('click',event=>{if(event.target.closest('[data-pwa-open]'))document.querySelector('.intro-menu')?.removeAttribute('open');});
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+    const menu = event.target.closest('.intro-menu[open]');
+    if (menu) {
+      // 保留對話框的原始入口，關閉安裝說明時可將焦點還給同一按鈕。
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
   return {initialize:context=>{c=context;},shouldIntroduce,intro,tutorial,mount,confirmed};
 })();
 window.ProductGuideUI = ProductGuideUI;

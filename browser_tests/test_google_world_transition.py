@@ -70,8 +70,19 @@ def test_existing_world_switch_and_local_cleanup_are_owner_scoped(page,google_ba
         # 模擬Cookie已輪替、JSON回應中斷；必須讀Session及收據，不重送交換。
         route.fulfill(response=response,body='{invalid-json' if lost_response else response.body())
     page.route('**/api/auth/external/exchange',exchange)
+    held_world, session_reads = [], []
+    page.route('**/api/state', lambda route: held_world.append(route))
+    page.on('request', lambda request: session_reads.append(request.url)
+            if request.url.endswith('/api/auth/me') else None)
     page.locator('#account-button').click();page.get_by_role('button',name='登入以前的世界',exact=True).click();page.locator('#google-discard').check();page.locator('[data-action="google-start"]').click();page.locator('#fixture-google').click()
-    expect(page.locator('#account-dialog')).not_to_be_visible();expect(page.locator('.home-lumi')).to_be_visible();assert page.request.get(google_base+'/api/auth/me').json()['owner_id']==me['owner_id'];assert page.request.get(google_base+'/api/state').json()['goals'][0]['id']==g['id'];assert len(calls)==1
+    expect(page.locator('#account-dialog')).not_to_be_visible()
+    expect(page.get_by_role('heading', name='既有正式世界，歡迎回來。')).to_be_visible()
+    expect(page.get_by_text('正在讀取今天的習慣…')).to_be_visible()
+    assert len(held_world) == 1
+    held_world[0].continue_()
+    expect(page.get_by_role('heading', name='今天 0/3')).to_be_visible()
+    assert len(session_reads) == int(lost_response)  # 只有回應不明才另讀 Session。
+    assert page.request.get(google_base+'/api/auth/me').json()['owner_id']==me['owner_id'];assert page.request.get(google_base+'/api/state').json()['goals'][0]['id']==g['id'];assert len(calls)==1
     page.wait_for_function('''async owner=>new Promise(resolve=>{const q=indexedDB.open('lifeworld-media-local',1);q.onsuccess=()=>{const db=q.result,tx=db.transaction('workspaces'),r=tx.objectStore('workspaces').getAllKeys();r.onsuccess=()=>{db.close();resolve(!r.result.includes(owner+':sentinel'));};};})''',arg=source['owner_id'])
     remaining=page.evaluate('''async()=>new Promise(resolve=>{const q=indexedDB.open('lifeworld-media-local',1);q.onsuccess=()=>{const db=q.result,r=db.transaction('workspaces').objectStore('workspaces').getAllKeys();r.onsuccess=()=>{db.close();resolve(r.result);};};})''')
     assert me['owner_id']+':sentinel' in remaining and 'unrelated-owner:sentinel' in remaining

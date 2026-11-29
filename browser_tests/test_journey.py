@@ -192,7 +192,7 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     page.get_by_role('button', name='保存私人筆記').click()  # 依使用者動線點擊畫面入口
     expect(page.get_by_role('heading', name='下一次見面的練習')).to_be_visible()  # 等待並核對目前畫面狀態
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == 1  # 核對積分帳本符合本案例預期
-    page.locator('#nav').get_by_role('link', name='今天', exact=True).click()  # 依使用者動線點擊畫面入口
+    page.locator('#nav').get_by_role('link', name='世界', exact=True).click()  # 依使用者動線點擊畫面入口
     expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
     expect(page.locator('#toast')).not_to_have_class('visible')  # 等待並核對目前畫面狀態
     ARTIFACTS.mkdir(parents=True, exist_ok=True)  # 執行此模組的共用工具操作

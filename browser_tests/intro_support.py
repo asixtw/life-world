@@ -1,7 +1,7 @@
 """首次進入會先看到產品介紹；既有旅程測試可先跳過再沿用歡迎頁斷言。"""
 from playwright.sync_api import expect
 
-WELCOME_HEADING = '一次專心完成一個目標'
+WELCOME_HEADING = '從一顆目標蛋，開始你的故事。'
 
 
 def dismiss_intro(page):
@@ -19,4 +19,6 @@ def open_intro_menu(page):
     more = page.get_by_role('button', name='更多選項')
     if more.count() and more.is_visible() and more.get_attribute('aria-expanded') != 'true':
         more.click()
-    page.locator('.intro-menu > summary').click()
+    menu = page.locator('.intro-menu')
+    if menu.get_attribute('open') is None:
+        menu.locator('summary').click()

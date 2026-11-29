@@ -1,5 +1,13 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-30 PR #30 心血還原與前端反應速度
+
+- Browser 首次流程驗證兩個孵化入口、三下順序、Lumi 第三下才出現、正常動態全程少於 3.5 秒、三段音效呼叫、重整接續與減少動態。390×844 保留今日三個「做完了」、48px 頂欄與四個 60px 底欄按鈕。首次確認上限 10 次，測試中的上手時間在 60 秒內。
+- 登出延遲 2 秒時，歡迎頁在 300ms 內切換，伺服器尚未撤銷期間不顯示私人世界。另驗證撤銷失敗可重試、重新整理保持在歡迎頁、本機媒體逾時的退路及 Google 同 Owner 表單保留。確認失敗恢復操作，重送不重複入帳。
+- Chromium 完整收集 44 檔、397 案。以 `PYTHONPATH=tests` 執行 `.venv/bin/python -m pytest browser_tests -q --tb=short`。最後一輪用同一 pytest 命令選取完整收集的五組檔案，跨日案例先獨立執行一次，主服務為 `LIFEWORLD_TEST_URL=http://127.0.0.1:8021`，並設定同一隔離時鐘的 `LIFEWORLD_TEST_CLOCK_FILE`。第一輪分組共 394 passed／3 failed／0 skipped。三案因並行等待或手機底欄遮住操作而失敗，單進程與關鍵流程一起複測為 **30 passed／0 failed／0 skipped**。合計 397 個唯一案例均已通過。
+- `node --test tests/*.cjs` 為 **76 passed／0 failed／0 skipped**。以 `LIFEWORLD_NODE` 指定本機 Node，執行 `.venv/bin/python -m pytest -q tests/test_frontend_audio_birth_lifecycle.py tests/test_frontend_today.py tests/test_person_choices_frontend.py` 為 **7 passed／0 failed／0 skipped**。
+- 服務 8011、8021、8022 都已關閉。Google 驗證使用本機 GIS／驗證器替身。真實 OAuth、實機手機及部署延遲為 NOT RUN。互動盤點與請求數見 [PR #30 心血還原](ux/HERITAGE_RESTORE_PR30.md)。
+
 ## 2026-11-29 Linux 瀏覽器回歸
 
 - 即時服務的測試日期以帳號時區及伺服器時鐘為準。Alpha 與 Google 替身保留各自的固定時鐘。唯讀比對排除每次請求重新產生的 `user.server_now`，其餘世界狀態照常比對。

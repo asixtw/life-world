@@ -1,6 +1,7 @@
 """App Shell 載入與失敗回復只測隔離服務，不接正式帳號或外部 API。"""
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
+from intro_support import dismiss_intro
 from lw_pwa_support import running
 
 
@@ -36,6 +37,7 @@ def test_failed_initial_read_exits_loading_and_can_retry(app):
         page.screenshot(path=str(out/'390-boot-error.png'))
         page.unroute('**/api/capabilities')
         page.locator('[data-shell-retry]').click()
+        dismiss_intro(page)
         expect(page.locator('#app .welcome')).to_be_visible()
         browser.close()
 
@@ -131,7 +133,7 @@ def test_existing_install_help_is_optional_and_platform_specific(app,ua,expected
         page=context.new_page();calls=[];errors=[]
         page.on('request',lambda r:calls.append(r.url) if '/api/' in r.url else None)
         page.on('pageerror',lambda e:errors.append(str(e)))
-        page.goto(base+'/');from intro_support import dismiss_intro;dismiss_intro(page);expect(page.locator('#app .welcome')).to_be_visible()
+        page.goto(base+'/');dismiss_intro(page);expect(page.locator('#app .welcome')).to_be_visible()
         expect(page.locator('#app')).to_have_attribute('aria-busy','false')
         calls.clear()
         page.get_by_role('button', name='更多選項').click()
@@ -156,6 +158,7 @@ def test_existing_native_prompt_requires_click_and_never_fakes_success(app,outco
         browser=pw.chromium.launch(channel='chrome',headless=True)
         context=browser.new_context(viewport={'width':390,'height':844},user_agent='Android Chrome',reduced_motion='reduce')
         page=context.new_page();page.goto(base+'/')
+        dismiss_intro(page)
         expect(page.locator('#app .welcome')).to_be_visible()
         # 瀏覽器事件替身只檢查狀態轉換，不能代表外部瀏覽器已完成安裝。
         page.evaluate('''outcome=>{

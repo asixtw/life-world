@@ -4,3 +4,5 @@
 @keyframes guide-reveal{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}@keyframes guide-breathe{50%{transform:translateY(-6px)}}
 @media(max-width:680px){.guide-intro{grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "copy" "scene" "actions";gap:16px}.guide-scene{padding:14px}.guide-intro h1{margin-block:0 12px}.guide-intro-copy p{margin-block:10px}.guide-fragments{gap:8px}.guide-fragments p{padding:10px 12px;font-size:14px}.guide-fragments small{font-size:12px}.guide-demo-row{padding:10px;margin-bottom:8px}.guide-demo-row>p{font-size:14px}.guide-room{height:190px}.guide-lumi{width:200px;left:calc(50% - 100px)}.guide-intro-actions .button-row{gap:8px}.guide-tutorial .button-row{align-items:stretch}.guide-context{padding:14px}.help-menu-items{right:-70px}}
 @media(prefers-reduced-motion:reduce){.guide-demo-summary,.guide-demo-next,.guide-room-cabinet,.guide-room-plant,.guide-lumi{animation:none;opacity:1;transform:none}}
+
+.today-page + .guide-context{max-width:42rem;margin:1rem auto 0}

@@ -147,8 +147,9 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
             try:
                 source=limiter.source(request)
                 def source_write_gate():
-                    with service.db.connect(write=True) as c:
-                        return limiter.take(c,'alpha_owner_writes',('v2:global-write' if settings.auth_source_mode=='shared' else 'source-write:'+source),max(settings.alpha_source_writes,settings.alpha_global_writes) if settings.auth_source_mode=='shared' else settings.alpha_source_writes,3600)
+                    if settings.auth_source_mode == 'shared':
+                        return service.db.source_write('v2:global-write', max(settings.alpha_source_writes, settings.alpha_global_writes))
+                    return service.db.source_write('source-write:'+source, settings.alpha_source_writes)
                 error=await run_in_threadpool(source_write_gate)
                 if error:raise error
             except DomainError as exc:
@@ -377,8 +378,7 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
 
     @app.post('/api/auth/logout', status_code=204, tags=['Identity'])  # 註冊此 HTTP 路由、例外處理器或中介層
     def logout(request: Request):  # 撤銷目前工作階段
-        current(request, True)  # 驗證目前工作階段，寫入時同時檢查 CSRF
-        service.logout(request.cookies['lw_session'])  # 撤銷目前工作階段
+        service.logout(request.cookies.get('lw_session'), request.headers.get('X-CSRF-Token'))
         response = Response(status_code=204)  # 保存「response」供後續驗證或回傳使用
         response.delete_cookie('lw_session', path='/', secure=policy.secure_cookies, httponly=True, samesite='strict')  # 執行此模組的共用工具操作
         return response  # 回傳撤銷目前工作階段的結果

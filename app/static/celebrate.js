@@ -41,23 +41,22 @@ const CelebrationUI = (() => {
 
 async function celebrateConfirmation(receipt) {
   const owner = state.me?.owner_id;
-  const before = state.world?.streak.current;
+  const before = state.world?.streak?.current;
   const overlay = document.querySelector('#celebration');
   let finished = false;
   const finish = () => {
     finished = true;
     overlay.close();
-    navigate('world');
+    navigate('world', {reuseWorld:true});
   };
   async function readCelebration() {
     try {
-      const world = await api('/state');
+      const world = await readWorld();
       if (finished) return;
       if (owner !== state.me?.owner_id) {
         overlay.close();
         return;
       }
-      state.world = world;
       const goals = world.goals.filter(GoalsUI.open);
       const activeGoal = goals.length === 1 ? goals[0] : null;
       const copy = CelebrationUI.copy(world, receipt, activeGoal);
@@ -94,7 +93,10 @@ async function celebrateConfirmation(receipt) {
     if (!overlay.open) overlay.showModal();
     overlay.querySelector('button')?.focus();
   }
-  overlay.oncancel = event => {event.preventDefault(); finish();};
+  overlay.innerHTML = '<h2 id="celebration-title">已確認保存</h2><p role="status">正在讀取最新進度…</p>';
+  overlay.showModal();
+  // 讓已提交的結果立即可見，待資料讀回再顯示正式連續天數。
+  overlay.oncancel = event => {event.preventDefault(); if (overlay.querySelector('button')) finish();};
   await readCelebration();
 }
 

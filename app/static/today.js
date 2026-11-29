@@ -24,12 +24,15 @@ const TodayUI = (() => {
     return `<img class="today-portrait" src="${path}-512.png" srcset="${path}-256.png 1x, ${path}-512.png 2x" alt="" width="144" height="144">`;
   }
 
-  function view(world, owner) {
+  function view(world, owner, name, loading = false) {
+    const welcome = `<header class="world-welcome"><h1>${esc(name?.trim() || '你')}，歡迎回來。</h1><p>每一段投入，都值得被留下。</p></header>`;
     const {mood = 'calm', message} = world?.lumi || {};
     const character = BirthUI.homeView(owner, portrait(mood),
-      mood === 'missing_you' ? '你可以暫時離開，但你的世界永遠歡迎你回來。' : message ? esc(message) : null);
-    const lumiCard = `<section class="card home-lumi today-lumi today-lumi--${esc(mood)}"><img class="today-room" src="/static/art/room-v1/room-furnished-v1.webp" alt="">${character}</section>`;
-    if (!world) return `<div class="today-page">${lumiCard}<section class="card"><p role="alert">暫時無法讀取最新資料，請重試。</p><button type="button" class="primary" data-home-retry>重新讀取</button></section></div>`;
+      mood === 'missing_you' ? '你可以暫時離開，但你的世界永遠歡迎你回來。' : message ? esc(message) : null, portrait('happy'));
+    const lumiCard = `<section class="card home-lumi today-lumi today-lumi--${esc(mood)}"><img class="today-room" src="/static/art/room-v1/room-furnished-v1.webp" alt=""><img class="world-cabinet" src="/static/art/cabinet.png" alt=""><img class="world-plant" src="/static/art/plant.png" alt="">${character}</section>`;
+    if (!world) return `<div class="today-page">${welcome}${lumiCard}${loading
+      ? '<p role="status" class="muted">正在讀取今天的習慣…</p>'
+      : '<section class="card"><p role="alert">暫時無法讀取最新資料，請重試。</p><button type="button" class="primary" data-home-retry>重新讀取</button></section>'}</div>`;
 
     const {streak} = world;
     const firstDay = streak.current === 0 && streak.last_record_date === null;
@@ -39,10 +42,11 @@ const TodayUI = (() => {
     const goal = goals.length === 1 ? goals[0] : null;
     const ids = new Set(world.today_done_action_ids);
     const habits = mapHomeHabitOverview(goal).items;
+    const hatchPending = BirthUI.pending(owner);
     const rows = habits.map(action => `<li class="home-habit-row today-row">
       <strong>${esc(action.title)}</strong><span>${esc(action.progress ?? '—')}/${esc(action.target ?? '—')}</span>
       ${ids.has(action.actionId) ? '<span class="today-done">✓ 已完成</span>' :
-        `<button type="button" class="secondary" data-quick-action="${esc(action.actionId)}" data-goal="${esc(goal.id)}">做完了</button>`}
+        `<button type="button" class="secondary" data-quick-action="${esc(action.actionId)}" data-goal="${esc(goal.id)}"${hatchPending ? ' data-hatch-wait disabled' : ''}>做完了</button>`}
     </li>`).join('');
     const record = goal ? `record?goal=${encodeURIComponent(goal.id)}` : 'record';
     const repair = streak.repairable_dates.map(date => {
@@ -62,6 +66,7 @@ const TodayUI = (() => {
       ? `<section class="card"><h2>請先整理目前挑戰</h2>${link('goals', '整理目標', 'secondary')}</section>`
       : `<section class="card">${link('goal-new', '建立新目標', 'secondary')}</section>`;
     return `<div class="today-page">
+      ${welcome}
       <div class="today-status" aria-label="連續紀錄">
         <strong>${streakLabel}</strong>
         ${firstDay ? '' : `<details><summary aria-label="凍結 ❄ ${streak.freezes_left}">❄ ${streak.freezes_left}</summary>
@@ -70,7 +75,7 @@ const TodayUI = (() => {
         ${streak.today_done ? '<span class="today-done">今天已完成</span>' : ''}
       </div>
       ${lumiCard}
-      <section class="card today-habits"><h1>今天 ${completed(goal, world)}/3</h1>
+      <section class="card today-habits"><h2>今天 ${completed(goal, world)}/3</h2>
         ${rows && !world.experiences?.length && !ids.size && streak.last_record_date === null
           ? '<p class="today-first-tip">點一下完成今天的第一次紀錄</p>' : ''}
         ${rows ? `<ul role="list" aria-label="我的三個習慣">${rows}</ul>` :
@@ -81,13 +86,26 @@ const TodayUI = (() => {
     </div>`;
   }
 
+  function enableQuickConfirmation() {
+    for (const button of document.querySelectorAll('[data-hatch-wait]')) {
+      delete button.dataset.hatchWait;
+      button.disabled = false;
+    }
+  }
+
   const attempts = new Map();
+  function clearOwner(owner) {
+    for (const key of attempts.keys()) if (key.startsWith(owner + ':')) attempts.delete(key);
+  }
   function open(target) {
     const goal = state.world?.goals.find(item => item.id === target.dataset.goal);
     const action = goal?.actions.find(item => item.id === target.dataset.quickAction);
     if (!state.me || !action || !GoalsUI.open(goal)
         || state.world.today_done_action_ids?.includes(action.id)) return;
     const owner = state.me.owner_id;
+    const row = target.closest?.('.today-row');
+    const startTime = state.world.user?.server_now;
+    const timeReadAt = state.worldReadAt;
     const key = owner + ':' + action.id;
     const sheet = document.querySelector('#quick-confirm');
     const previous = attempts.get(key);
@@ -128,12 +146,18 @@ const TodayUI = (() => {
 
       let attempt = attempts.get(key);
       busy = true;
-      fields.disabled = confirm.disabled = cancel.disabled = true;
+      fields.disabled = cancel.disabled = true;
+      const release = busyControl(confirm, '正在確認…');
+      const releaseRow = busyControl(target, '✓ 確認中…');
+      row?.classList.add('today-row-pending');
       error.textContent = '';
       try {
         if (!attempt || (!attempt.uncertain && (attempt.quantity !== quantity || attempt.note !== note))) {
-          const me = await api('/auth/me');
-          if (me.owner_id !== owner || state.me?.owner_id !== owner) throw new Error('工作階段已變更，請重新開啟今天。');
+          // 使用短期快照的權威時間。時間較舊或快跨日才重新核對，避免沿用昨天的日期。
+          const recentlyRead = startTime && performance.now() - timeReadAt < 15000;
+          const awayFromMidnight = recentlyRead && !localInput(startTime).endsWith('23:59');
+          const me = awayFromMidnight ? {owner_id: owner, server_now: startTime} : await api('/auth/me');
+          if (me.owner_id !== owner || state.me?.owner_id !== owner) throw new Error('工作階段已變更，請重新開啟世界。');
           const raw = note.trim() ? note : `完成：${action.title}`;
           const body = {raw_text: raw, occurred_at: me.server_now, goal_id: goal.id,
             contributions: [{action_id: action.id, quantity}]};
@@ -154,9 +178,10 @@ const TodayUI = (() => {
         attempts.delete(key);
         if (state.me?.owner_id === owner) {
           state.guestSaveNoticePending = true;
+          window.ProductGuideUI?.confirmed();
+          sheet.close();
           await celebrateConfirmation(receipt);
         }
-        sheet.close();
       } catch (failure) {
         if (state.me?.owner_id !== owner) {
           attempts.delete(key);
@@ -168,14 +193,17 @@ const TodayUI = (() => {
         error.textContent = failure.message;
       } finally {
         busy = false;
-        confirm.disabled = cancel.disabled = false;
+        release();
+        releaseRow();
+        row?.classList.remove('today-row-pending');
+        cancel.disabled = false;
         fields.disabled = !!attempts.get(key)?.uncertain;
       }
     };
     sheet.showModal();
   }
 
-  return {completed, repairCopy, portrait, view, open};
+  return {completed, repairCopy, portrait, view, open, clearOwner, enableQuickConfirmation};
 })();
 
 if (typeof module !== 'undefined') module.exports = TodayUI;
