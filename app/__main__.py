@@ -1,4 +1,6 @@
 import os
+from .envfile import load_local_env
+load_local_env()
 from .runtime import flag
 import uvicorn  # 啟動本機 ASGI 服務
 

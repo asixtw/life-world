@@ -1,5 +1,6 @@
 """不取 ADC 的 adapter 邊界測試；實際 SQL／交易另在 PG18 驗證。"""
 from dataclasses import replace
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -132,3 +133,85 @@ def test_tcp_connect_does_not_retry_password_error(monkeypatch):
     with pytest.raises(Exception, match='password authentication failed'):
         database._open()
     assert calls['n'] == 1
+
+def test_from_env_prefers_unpooled_url_and_keeps_neon_timeout(monkeypatch):
+    monkeypatch.delenv('LIFEWORLD_DB_BACKEND', raising=False)
+    monkeypatch.delenv('LIFEWORLD_DB_HOST', raising=False)
+    monkeypatch.delenv('LIFEWORLD_DB_PASSWORD', raising=False)
+    monkeypatch.delenv('LIFEWORLD_DB_USER', raising=False)
+    monkeypatch.delenv('LIFEWORLD_DB_NAME', raising=False)
+    monkeypatch.setenv('DATABASE_URL', 'postgresql://ignored:secret-pool@ep-example-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require')
+    monkeypatch.setenv('DATABASE_URL_UNPOOLED', 'postgresql://neon_user:secret-direct@ep-example.ap-southeast-1.aws.neon.tech/neondb?sslmode=require')
+    settings = RuntimeSettings.from_env()
+    assert settings.backend == 'postgresql'
+    assert settings.connection_mode == 'tcp'
+    assert settings.db_host == 'ep-example.ap-southeast-1.aws.neon.tech'
+    assert settings.db_name == 'neondb'
+    assert settings.db_user == 'neon_user'
+    assert settings.db_password == 'secret-direct'
+    assert settings.pg_tls == 'auto'
+    assert settings.connect_timeout == 20
+    assert settings.connect_attempts == 4
+    assert 'secret-direct' not in repr(settings)
+
+
+def test_from_env_rejects_pooler_database_url(monkeypatch):
+    monkeypatch.delenv('DATABASE_URL_UNPOOLED', raising=False)
+    monkeypatch.delenv('LIFEWORLD_DB_HOST', raising=False)
+    monkeypatch.setenv('DATABASE_URL', 'postgresql://neon_user:super-secret@ep-example-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require')
+    with pytest.raises(ValueError, match='pooler') as raised:
+        RuntimeSettings.from_env()
+    assert 'super-secret' not in str(raised.value)
+
+
+def test_from_env_rejects_pooler_unpooled_url(monkeypatch):
+    monkeypatch.delenv('LIFEWORLD_DB_HOST', raising=False)
+    monkeypatch.setenv('DATABASE_URL_UNPOOLED', 'postgresql://neon_user:super-secret@ep-example-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require')
+    with pytest.raises(ValueError, match='direct') as raised:
+        RuntimeSettings.from_env()
+    assert 'super-secret' not in str(raised.value)
+
+
+def test_lifeworld_db_host_overrides_database_url(monkeypatch):
+    monkeypatch.setenv('LIFEWORLD_DB_BACKEND', 'postgresql')
+    monkeypatch.setenv('LIFEWORLD_DB_HOST', '10.129.0.3')
+    monkeypatch.setenv('LIFEWORLD_DB_PORT', '5432')
+    monkeypatch.setenv('LIFEWORLD_DB_NAME', 'life_world_product_staging')
+    monkeypatch.setenv('LIFEWORLD_DB_USER', 'lw_product_staging_app')
+    monkeypatch.setenv('LIFEWORLD_DB_PASSWORD', 'cloud-run-secret')
+    monkeypatch.setenv('DATABASE_URL_UNPOOLED', 'postgresql://neon_user:neon-secret@ep-example.ap-southeast-1.aws.neon.tech/neondb?sslmode=require')
+    settings = RuntimeSettings.from_env()
+    assert settings.db_host == '10.129.0.3'
+    assert settings.db_name == 'life_world_product_staging'
+    assert settings.db_user == 'lw_product_staging_app'
+    assert settings.db_password == 'cloud-run-secret'
+
+
+def test_from_env_does_not_read_repo_env_files(monkeypatch, tmp_path):
+    monkeypatch.delenv('LIFEWORLD_DB_BACKEND', raising=False)
+    monkeypatch.delenv('LIFEWORLD_DB_HOST', raising=False)
+    monkeypatch.delenv('LIFEWORLD_DB_PASSWORD', raising=False)
+    monkeypatch.delenv('DATABASE_URL', raising=False)
+    monkeypatch.delenv('DATABASE_URL_UNPOOLED', raising=False)
+    (tmp_path / '.env.local').write_text(
+        'DATABASE_URL_UNPOOLED=postgresql://neon_user:file-secret@ep-file.ap-southeast-1.aws.neon.tech/neondb?sslmode=require\n',
+        encoding='utf-8')
+    settings = RuntimeSettings.from_env()
+    assert settings.backend == 'sqlite'
+    assert settings.db_host == '127.0.0.1'
+
+
+def test_load_local_env_does_not_override_existing(monkeypatch, tmp_path):
+    from app.envfile import load_local_env
+    (tmp_path / '.env').write_text('LIFEWORLD_CUSTOM=from-env\nSHARED=from-env\n', encoding='utf-8')
+    (tmp_path / '.env.local').write_text('SHARED=from-local\nLOCAL_ONLY=from-local\n', encoding='utf-8')
+    monkeypatch.setenv('SHARED', 'already-set')
+    monkeypatch.delenv('LIFEWORLD_CUSTOM', raising=False)
+    monkeypatch.delenv('LOCAL_ONLY', raising=False)
+    loaded = load_local_env(tmp_path)
+    assert loaded == ['.env', '.env.local']
+    assert os.environ['SHARED'] == 'already-set'
+    assert os.environ['LIFEWORLD_CUSTOM'] == 'from-env'
+    assert os.environ['LOCAL_ONLY'] == 'from-local'
+
+

@@ -1,0 +1,12 @@
+{
+  "name": "life-world",
+  "private": true,
+  "description": "Life World is a Python FastAPI app; npm is used for Neon config and a local syntax build check.",
+  "scripts": {
+    "build": "python3 -m compileall -q app scripts tests"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.8",
+    "@neon/env": "^2.1.11"
+  }
+}

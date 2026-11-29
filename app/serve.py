@@ -1,5 +1,7 @@
 """API 容器入口；本機 python -m app 仍保留原有預設。"""
 import os
+from .envfile import load_local_env
+load_local_env()
 from .runtime import flag
 import uvicorn
 

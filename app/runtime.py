@@ -1,9 +1,13 @@
-"""明確的本機／Cloud Run 設定；不讀 .env、不將秘密寫入 repr。"""
+"""明確的本機／Cloud Run 設定；from_env 只讀行程環境，不把秘密寫入 repr。
+
+本機程序入口（python -m app／app.serve）會先載入未納入版本庫的 .env 與 .env.local，
+且不覆寫既有變數。pytest 與 Cloud Run 不會在匯入 app.main 時自動讀檔。
+"""
 from dataclasses import dataclass, field
 import os
 import re
 import ipaddress
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit, parse_qs
 
 
 def flag(name, default=False):
@@ -18,6 +22,80 @@ def flag(name, default=False):
 def is_local_pg_host(host):
     """本機與測試宿主不套用 Neon 冷啟動逾時；遠端主機才拉長連線等待。"""
     return host in ('127.0.0.1', 'localhost', '::1', 'lw-pg18-tests')
+
+
+def is_pooler_host(host):
+    """Neon 的 PgBouncer 主機名稱帶有 -pooler 後綴。"""
+    return bool(host) and '-pooler' in host.split(':')[0].lower()
+
+
+def parse_postgres_url(url):
+    """解析 Postgres 連線字串；錯誤訊息不含主機密碼或完整 URL。"""
+    if url is None:
+        return None
+    value = url.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        value = value[1:-1]
+    if not value:
+        return None
+    parsed = urlsplit(value)
+    if parsed.scheme not in ('postgres', 'postgresql'):
+        raise ValueError('Invalid PostgreSQL URL scheme')
+    host = parsed.hostname
+    if not host:
+        raise ValueError('PostgreSQL URL is missing a host')
+    database = unquote((parsed.path or '').lstrip('/').split('/')[0])
+    if not database:
+        raise ValueError('PostgreSQL URL is missing a database name')
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    sslmode = (query.get('sslmode') or [None])[0]
+    user = unquote(parsed.username) if parsed.username is not None else ''
+    password = unquote(parsed.password) if parsed.password is not None else ''
+    return {
+        'host': host,
+        'port': parsed.port or 5432,
+        'user': user,
+        'password': password,
+        'database': database,
+        'sslmode': sslmode,
+        'is_pooler': is_pooler_host(host),
+    }
+
+
+def direct_postgres_url_from_env(env=None):
+    """優先使用 DATABASE_URL_UNPOOLED；拒絕 Neon pooler 主機。
+
+    Life World 依賴 search_path 與 session advisory lock，必須走 direct 連線。
+    """
+    source = os.environ if env is None else env
+    unpooled = (source.get('DATABASE_URL_UNPOOLED') or '').strip()
+    pooled = (source.get('DATABASE_URL') or '').strip()
+    if unpooled:
+        parsed = parse_postgres_url(unpooled)
+        if parsed is None:
+            return None
+        if parsed['is_pooler']:
+            raise ValueError('DATABASE_URL_UNPOOLED must be a direct Neon host, not a -pooler endpoint')
+        return parsed
+    if pooled:
+        parsed = parse_postgres_url(pooled)
+        if parsed is None:
+            return None
+        if parsed['is_pooler']:
+            raise ValueError('DATABASE_URL points at a Neon pooler host; set DATABASE_URL_UNPOOLED because Life World uses search_path and session advisory locks')
+        return parsed
+    return None
+
+
+def pg_tls_from_sslmode(sslmode):
+    if not sslmode:
+        return None
+    mode = sslmode.lower()
+    if mode in ('disable', 'allow', 'prefer', 'require'):
+        return 'disable' if mode == 'disable' else 'auto'
+    if mode in ('verify-ca', 'verify-full'):
+        return 'verify'
+    raise ValueError('Invalid PostgreSQL URL sslmode')
 
 
 @dataclass(frozen=True)
@@ -136,20 +214,45 @@ class RuntimeSettings:
         hosts = hosts or cls.trusted_hosts
         if any('*' in host or '/' in host for host in hosts):
             raise ValueError('Trusted Hosts must be explicit hostnames')
-        backend = os.environ.get('LIFEWORLD_DB_BACKEND', 'sqlite')
-        if backend not in ('sqlite', 'postgresql'):
+        backend = os.environ.get('LIFEWORLD_DB_BACKEND')
+        if backend is not None and backend not in ('sqlite', 'postgresql'):
             raise ValueError('Unknown database backend')
         secure = flag('LIFEWORLD_SECURE_COOKIES', cloud)
         if cloud and not secure:
             raise ValueError('Cloud Run requires Secure cookies')
+        # 明確的 LIFEWORLD_DB_*（Cloud Run）優先；否則才用 Neon 的 direct URL。
+        url = direct_postgres_url_from_env()
+        if backend is None:
+            backend = 'postgresql' if url is not None else 'sqlite'
         if cloud and backend != 'postgresql':
             raise ValueError('Cloud Run requires PostgreSQL backend')
         mode = os.environ.get('LIFEWORLD_PG_CONNECTION', 'tcp')
-        password = os.environ.get('LIFEWORLD_DB_PASSWORD', '')
         instance = os.environ.get('LIFEWORLD_INSTANCE_CONNECTION_NAME', '')
         schema = os.environ.get('LIFEWORLD_DB_SCHEMA', 'lw_core_draft')
         if not re.fullmatch(r'[a-z_][a-z0-9_]{0,62}', schema):
             raise ValueError('Invalid PostgreSQL schema identifier')
+        explicit_host = os.environ.get('LIFEWORLD_DB_HOST')
+        if explicit_host:
+            db_host = explicit_host
+            port = int(os.environ.get('LIFEWORLD_DB_PORT', '5432'))
+            db_name = os.environ.get('LIFEWORLD_DB_NAME', 'life_world_dev')
+            db_user = os.environ.get('LIFEWORLD_DB_USER', 'lw_app')
+            password = os.environ.get('LIFEWORLD_DB_PASSWORD', '')
+            tls_default = 'auto'
+        elif url is not None:
+            db_host = url['host']
+            port = int(os.environ.get('LIFEWORLD_DB_PORT', str(url['port'])))
+            db_name = os.environ.get('LIFEWORLD_DB_NAME', url['database'])
+            db_user = os.environ.get('LIFEWORLD_DB_USER', url['user'] or 'lw_app')
+            password = os.environ.get('LIFEWORLD_DB_PASSWORD', url['password'])
+            tls_default = pg_tls_from_sslmode(url['sslmode']) or 'auto'
+        else:
+            db_host = '127.0.0.1'
+            port = int(os.environ.get('LIFEWORLD_DB_PORT', '5432'))
+            db_name = os.environ.get('LIFEWORLD_DB_NAME', 'life_world_dev')
+            db_user = os.environ.get('LIFEWORLD_DB_USER', 'lw_app')
+            password = os.environ.get('LIFEWORLD_DB_PASSWORD', '')
+            tls_default = 'auto'
         closed = flag('LIFEWORLD_PUBLIC_GATE_CLOSED',False)
         if backend == 'postgresql' and not closed and (mode not in ('tcp', 'cloud_sql') or not password or (mode == 'cloud_sql' and not instance)):
             raise ValueError('Incomplete PostgreSQL configuration')
@@ -161,19 +264,17 @@ class RuntimeSettings:
             if cloud and parsed.scheme != 'https':
                 raise ValueError('Cloud Run external origin must use HTTPS')
         size = int(os.environ.get('LIFEWORLD_DB_POOL_SIZE', '4'))
-        port = int(os.environ.get('LIFEWORLD_DB_PORT', '5432'))
         if not 1 <= size <= 32 or not 1 <= port <= 65535:
             raise ValueError('Invalid PostgreSQL pool/port configuration')
-        db_host = os.environ.get('LIFEWORLD_DB_HOST', '127.0.0.1')
         # Neon Free 會在閒置 5 分鐘後休眠；遠端 TCP 預設 20 秒逾時、最多 4 次，本機與 Cloud SQL connector 維持原值。
         remote_tcp = mode == 'tcp' and not is_local_pg_host(db_host)
         connect_timeout = float(os.environ.get('LIFEWORLD_DB_CONNECT_TIMEOUT', '20' if remote_tcp else '5'))
         connect_attempts = int(os.environ.get('LIFEWORLD_DB_CONNECT_ATTEMPTS', '4' if remote_tcp else '1'))
         return cls(backend=backend, connection_mode=mode, relation_source_store=os.environ.get('LIFEWORLD_RELATION_SOURCE_STORE',''),
                    db_host=db_host, db_port=port,
-                   pg_tls=os.environ.get('LIFEWORLD_PG_TLS', 'auto'),
-                   db_name=os.environ.get('LIFEWORLD_DB_NAME', 'life_world_dev'), db_schema=schema,
-                   db_user=os.environ.get('LIFEWORLD_DB_USER', 'lw_app'), db_password=password,
+                   pg_tls=os.environ.get('LIFEWORLD_PG_TLS', tls_default),
+                   db_name=db_name, db_schema=schema,
+                   db_user=db_user, db_password=password,
                    instance_connection_name=instance, pool_size=size,
                    connect_timeout=connect_timeout, connect_attempts=connect_attempts,
                    trusted_hosts=hosts, secure_cookies=secure, external_origin=origin,
