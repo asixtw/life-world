@@ -1,5 +1,5 @@
 """領域操作；每次人工確認在所選 backend 的單一交易內提交。"""  # 說明此模組的責任與實作邊界
-from datetime import datetime, timedelta, timezone  # 處理 UTC、發生時間與期限
+from datetime import date, datetime, timedelta, timezone  # 處理 UTC、發生時間與期限
 from decimal import Decimal  # 以精確十進位處理貢獻量，避免浮點誤差
 from io import BytesIO  # 將圖片內容包裝成記憶體檔案
 from pathlib import PurePath  # 以跨平台方式組合檔案路徑
@@ -22,6 +22,7 @@ from . import relation_sources
 from .person_details import PersonDetailsMixin
 from .confirm_targets import ConfirmTargetsMixin
 from .draft_review import DraftReviewMixin,source_hash
+from .streak import calculate_streak, lumi_mood
 from .people import PeopleMixin  # 載入人物來源與互動事件服務擴充
 from .connections import ConnectionsMixin  # 載入逐經歷人物角色與故事探索服務
 from .goals import GoalsMixin  # 載入單一挑戰、日期安排與人工回顧。
@@ -430,10 +431,19 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
             for row in c.execute('SELECT id FROM people WHERE owner_id=? ORDER BY created_at,id', (owner,)).fetchall():  # 查詢人物基本資料；值以參數傳入
                 people.append(self._person(c, owner, row['id']))  # 將目前資料加入結果清單
             rewards = [dict(r) for r in c.execute('SELECT * FROM reward_ledger WHERE owner_id=? ORDER BY created_at,id', (owner,))]  # 執行目前交易中的參數化查詢
-            return {'user': self.public_user(user), 'lumi': {'hatched': True, 'hatched_at': user['hatched_at'], 'care_state': 'neutral'},
+            public_user = self.public_user(user)
+            today = date.fromisoformat(public_user['today'])
+            # 正式經歷只在確認交易中寫入，created_at 即確認時間。
+            experiences = [dict(r) for r in c.execute(
+                'SELECT * FROM experiences WHERE owner_id=? ORDER BY occurred_at DESC,id', (owner,)
+            )]
+            streak = calculate_streak(user['timezone'], today, experiences)
+            lumi = {'hatched': True, 'hatched_at': user['hatched_at'], 'care_state': 'neutral',
+                    **lumi_mood(today, streak['last_record_date'])}
+            return {'user': public_user, 'lumi': lumi, 'streak': streak,
                     'goals': goals, 'people': people,
                     'drafts': [self._draft(c, owner, r['id']) for r in c.execute("SELECT id FROM drafts WHERE owner_id=? AND status='draft' ORDER BY updated_at DESC,id", (owner,)).fetchall()],
-                    'experiences': [dict(r) for r in c.execute('SELECT * FROM experiences WHERE owner_id=? ORDER BY occurred_at DESC,id', (owner,))],
+                    'experiences': experiences,
                     'tasks': [dict(r) for r in c.execute('SELECT * FROM tasks WHERE owner_id=? ORDER BY id', (owner,))],
                     'notes': self._notes(c, owner),
                     'rewards': {'total': sum(r['points'] for r in rewards), 'events': rewards},

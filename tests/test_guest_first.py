@@ -111,3 +111,36 @@ def test_G10_database_failure_never_returns_success(guest_app,monkeypatch):
     monkeypatch.setattr(guest_app.state.service.db,'connect',broken)
     with client(guest_app) as c:
         r=c.post('/api/auth/guest');assert r.status_code==503;assert 'lw_session=' not in r.headers.get('set-cookie','');assert r.json()['error']['code'] in ('database_unavailable','protection_unavailable')
+
+
+def test_state_streak_and_lumi_after_guest_confirms_experience(guest_app):
+    with client(guest_app) as c:
+        g, today = goal(c)
+        response = c.post('/api/experiences/drafts', json={
+            'raw_text': '合成：讀了一章。',
+            'occurred_at': today + 'T09:00:00+08:00',
+            'goal_id': g['id'],
+        })
+        assert response.status_code == 201, response.text
+        draft = response.json()
+
+        response = c.get('/api/state')
+        assert response.status_code == 200, response.text
+        assert response.json()['streak']['current'] == 0
+        assert response.json()['lumi']['mood'] == 'calm'
+
+        response = c.post(f"/api/drafts/{draft['id']}/confirm", json={
+            'request_id': 'guest-streak-confirm',
+            'expected_revision': draft['revision'],
+            'summary': '人工確認閱讀一章',
+            'contributions': [],
+            'tasks': [],
+        })
+        assert response.status_code == 201, response.text
+
+        response = c.get('/api/state')
+        assert response.status_code == 200, response.text
+        world = response.json()
+        assert world['streak']['current'] == 1
+        assert world['streak']['today_done'] is True
+        assert world['lumi']['mood'] == 'happy'

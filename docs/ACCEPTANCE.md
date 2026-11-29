@@ -1,5 +1,9 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-29 MLP P0 每日連續紀錄與 Lumi
+
+純函式 16 passed，SQLite 訪客整合 1 passed（基準版本因缺少 `streak` 失敗）。完整後端 838 passed、0 failed、96 skipped、1 xfailed。沙箱禁止 asyncio 內部 socket 寫入，整合與完整測試以暫存的本機 pipe 相容層執行。PG18 實機驗證 NOT RUN。
+
 ## 2026-11-07 GCP-144 孵化互動
 
 隔離Chromium `browser_tests/test_birth_interaction.py -q --tb=short`：4 passed（桌面／觸控，各含reduced motion）。驗證三次點擊、動畫鎖及第三階段揭露。完整後端旅程未重跑；線上與DB驗收不在此證據範圍。詳見[盤點與限制](art/README.md)。
