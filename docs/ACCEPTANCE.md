@@ -1,5 +1,10 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-29 MLP P0 首次體驗微調
+
+- 使用 repo 外既有 asyncio pipe 相容層執行 `PYTHONPATH=/tmp/lw-pytest-wakeup LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider`。844 passed / 0 failed，96 skipped，1 xfailed。
+- `PYTHONPATH=tests .venv/bin/python -m pytest browser_tests --collect-only -q -p no:cacheprovider` 收集 366 項。瀏覽器操作 NOT RUN。案例涵蓋訪客保存說明展開、手機與桌面蛋圖尺寸和置中、孵化與重整文案、英文小標移除及清理按鈕顯示。
+
 ## 2026-11-29 MLP P0 今天、快速確認與慶祝
 
 - `/state` 依帳號時區回讀已採計的習慣與實際數量，已驗證跨日、帳號隔離、草稿和待採計不計入習慣完成數。

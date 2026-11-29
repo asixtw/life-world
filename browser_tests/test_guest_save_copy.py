@@ -13,7 +13,14 @@ def test_guest_notice_respects_enabled_login(google):
         page = browser.new_page()
         page.set_content('<div id="notice"></div>')
         page.evaluate('window.state={me:{status:"guest"},capabilities:{google_login_available:'+str(google).lower()+'}}; window.$=s=>document.querySelector(s);'+fn+';guestSaveNotice();')
-        text = page.locator('#notice').inner_text()
+        notice = page.locator('#notice')
+        summary = notice.locator('summary')
+        details = notice.locator('p')
+        assert summary.inner_text() == '已保存在這個瀏覽器。 了解更多'
+        assert details.is_hidden()
+        summary.click()
+        assert details.is_visible()
+        text = details.inner_text()
         assert '清除Cookie或工作階段到期後可能無法取回' in text
         if google:
             assert '使用 Google 帳號保存世界' in text

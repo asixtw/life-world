@@ -43,3 +43,43 @@ test('期限按日曆日跨年、閏日與夏令時間，排程包含起訖日',
   assert.deepEqual(Array.from(dates.allDays('2024-02-29', '2024-02-29')), ['2024-02-29']);
   assert.throws(() => dates.allDays('2024-02-29', '2099-02-28'), /超過可編輯日期數/);
 });
+
+test('訪客保存摘要收合完整風險說明，並依登入能力顯示原文', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../app/static/app.js'), 'utf8');
+  const fn = app.match(/function guestSaveNotice\(\).*?\n}/s)[0];
+  for (const google of [false, true]) {
+    const notice = {};
+    const state = {me: {status: 'guest'}, capabilities: {google_login_available: google}};
+    vm.runInNewContext(fn + ';guestSaveNotice();', {state, $: () => notice});
+    assert.match(notice.innerHTML, /<details[^>]*>\s*<summary>已保存在這個瀏覽器。.*了解更多.*<\/summary>/);
+    assert.match(notice.innerHTML, /清除Cookie或工作階段到期後可能無法取回/);
+    assert.match(notice.innerHTML, google ? /可使用 Google 帳號保存世界/ : /目前未開放 Google 保存世界/);
+  }
+});
+
+test('紀錄頁僅對目前帳號的待清理草稿顯示重試，清完後移除', async () => {
+  const app = fs.readFileSync(path.join(__dirname, '../app/static/app.js'), 'utf8');
+  const drafts = fs.readFileSync(path.join(__dirname, '../app/static/drafts.js'), 'utf8');
+  const heading = app.match(/^function heading\(.*$/m)[0];
+  const history = app.match(/function historyView\(\).*?\n}/s)[0];
+  let saved = JSON.stringify([{owner: 'other-owner', id: 'other-draft'}]);
+  const cleared = [];
+  const state = {me: {owner_id: 'current-owner'}, world: {drafts: [], experiences: []}};
+  const localStorage = {getItem: () => saved, setItem: (_key, value) => {saved = value;}};
+  const MediaUI = {clearDraft: async (...args) => {cleared.push(args);}};
+  const context = vm.createContext({window: {}, state, localStorage, MediaUI, URLSearchParams,
+    location: {hash: '#history'}, esc: String, button: (action, label) => `<button data-action="${action}">${label}</button>`, link: (_route, label) => label, empty: String});
+  vm.runInContext(drafts + ';const DraftsUI = window.DraftsUI; DraftsUI.initialize({state, toast() {}});'
+    + heading + '\n' + history, context);
+  const retry = /data-action="retry-draft-media-cleanup"/;
+  const view = () => vm.runInContext('historyView()', context);
+  assert.doesNotMatch(view(), retry);
+  assert.doesNotMatch(view(), /YOUR LITTLE UNIVERSE/);
+  saved = JSON.stringify([...JSON.parse(saved), {owner: 'current-owner', id: 'current-draft'}]);
+  assert.match(view(), retry);
+  const target = {removed: false, remove() {this.removed = true;}};
+  await context.window.DraftsUI.handleClick('retry-draft-media-cleanup', target);
+  assert.deepEqual(cleared, [['current-owner', 'current-draft']]);
+  assert.equal(target.removed, true);
+  assert.doesNotMatch(view(), retry);
+});

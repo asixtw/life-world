@@ -51,7 +51,7 @@ assert.equal(celebration.claimDisplay(null, storage), false);
 
 global.mapHomeHabitOverview = require(path.join(root, 'home-habits.js')).mapHomeHabitOverview;
 global.GoalsUI = {open: item => item.status === 'active'};
-global.BirthUI = {homeView: (_owner, portrait, _hasRecord, message) => portrait + message};
+global.BirthUI = {homeView: (_owner, portrait, message) => portrait + message};
 global.esc = String;
 global.link = (route, title) => `<a href="#${route}">${title}</a>`;
 const home = today.view({

@@ -27,7 +27,7 @@ def start_first_goal(page):
 def test_first_confirmation_within_eight_clicks(page):
     click, clicks = start_first_goal(page)
     assert page.evaluate('scrollY') == 0
-    expect(page.get_by_text('今天也一起完成一件事吧。')).to_be_in_viewport(ratio=1)
+    expect(page.get_by_text('我是 Lumi。先完成今天第一件事吧。')).to_be_in_viewport(ratio=1)
     expect(page.get_by_text('🔥 連續 0 天', exact=True)).to_be_in_viewport(ratio=1)
     habits = page.get_by_role('list', name='我的三個習慣')
     expect(habits.get_by_role('listitem')).to_have_count(3)

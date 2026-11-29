@@ -22,7 +22,7 @@ const TodayUI = (() => {
 
   function view(world, owner) {
     const {mood = 'calm', message} = world?.lumi || {};
-    const character = BirthUI.homeView(owner, portrait(mood), !!world?.streak?.last_record_date,
+    const character = BirthUI.homeView(owner, portrait(mood),
       message ? esc(message) : null);
     const lumiCard = `<section class="card home-lumi today-lumi today-lumi--${esc(mood)}">${character}</section>`;
     if (!world) return `<div class="today-page">${lumiCard}<section class="card"><p role="alert">暫時無法讀取最新資料，請重試。</p><button type="button" class="primary" data-home-retry>重新讀取</button></section></div>`;

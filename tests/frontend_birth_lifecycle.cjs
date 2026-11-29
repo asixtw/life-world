@@ -49,6 +49,7 @@ test('離開孵化頁後，舊計時器不可揭露、移焦或播放', () => {
 });
 test('既有顯示保留可讀狀態、三階段按鈕與美術 fallback 標記', () => {
   const h = setup(); const html = h.api.view('<span>合成 Lumi</span>');
+  assert.doesNotMatch(html, /A NEW BEGINNING/);
   assert.match(html, /aria-live="polite"/); assert.match(html, /type="button"/);
   assert.match(html, /data-birth-enter hidden/); assert.match(html, /data-birth-lumi hidden/);
   for (const stage of ['rest', 'fine', 'deep', 'open']) assert.match(html, new RegExp(`/static/art/egg-${stage}.png`));
@@ -59,7 +60,10 @@ test('首頁減少動態時單擊立即揭露，重新載入不重播，標記�
   const saved = new Map();
   const h = setup(true, true, saved);
   h.api.prepareHome('synthetic-owner');
-  assert.match(h.api.homeView('synthetic-owner', '<span>Lumi</span>', false), /點一下，叫醒 Lumi/);
+  const message = '今天也一起完成一件事吧。';
+  const pending = h.api.homeView('synthetic-owner', '<span>Lumi</span>', message);
+  assert.match(pending, /點一下，叫醒 Lumi/);
+  assert.ok(!pending.includes(message));
   h.click();
   assert.equal(h.lumi.hidden, false);
   assert.equal(h.egg.hidden, true);
@@ -68,6 +72,8 @@ test('首頁減少動態時單擊立即揭露，重新載入不重播，標記�
   h.click();
   assert.deepEqual(h.sounds, ['first-hatch']);
   const reloaded = setup(true, true, saved).api;
-  assert.match(reloaded.homeView('synthetic-owner', '<span>Lumi</span>', false), /我是 Lumi。先完成今天第一件事吧。/);
-  assert.doesNotMatch(reloaded.homeView('another-owner', '<span>Lumi</span>', false), /我是 Lumi/);
+  const hatched = reloaded.homeView('synthetic-owner', '<span>Lumi</span>', message);
+  assert.match(hatched, /<p>今天也一起完成一件事吧。<\/p>/);
+  assert.doesNotMatch(hatched, /我是 Lumi|點一下，叫醒 Lumi|data-birth-egg/);
+  assert.doesNotMatch(reloaded.homeView('another-owner', '<span>Lumi</span>', message), /點一下，叫醒 Lumi/);
 });

@@ -217,7 +217,7 @@ window.ExperienceUI=(()=>{
       }finally{if(next.isConnected)next.disabled=false;}
     };
     form.parentElement.dataset.recordWrapper='true';
-    const heading=form.parentElement.querySelector('.heading');heading.querySelector('.eyebrow').textContent='A MOMENT WORTH KEEPING';heading.before(form.querySelector('.moment-flow-head'),form.querySelector('#experience-step-track'));
+    const heading=form.parentElement.querySelector('.heading');heading.before(form.querySelector('.moment-flow-head'),form.querySelector('#experience-step-track'));
     const title=heading.querySelector('h1');title.id='experience-step-title';title.tabIndex=-1;
     MomentUI.mount(form,flow.organizeMode);ExperienceValidation.mount(form);c.state.experienceFlow=flow;show(c.state.validationReturnStep||previousStep);delete c.state.validationReturnStep;capture();
   }

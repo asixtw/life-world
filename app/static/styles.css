@@ -413,6 +413,8 @@ legend{
 #notice>.callout{
   margin:0
 } /* 設定頁面錯誤與狀態訊息的外觀、狀態或排列 */
+.guest-save-notice summary{cursor:pointer}
+.guest-save-notice summary span{text-decoration:underline}
 .retry-link{
   color:var(--green);font-size:12px;background:none;border:0;text-decoration:underline
 } /* 設定重試操作入口的外觀、狀態或排列 */

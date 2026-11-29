@@ -70,19 +70,62 @@ def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
     assert [len(action['dates']) for action in goal['actions']] == [30, 31, 31]
     assert all(action['per_occurrence'] == '1' for action in goal['actions'])
 
-    egg = page.get_by_role('button', name='點一下，叫醒 Lumi')
+    notice = page.locator('#notice')
+    expect(notice.get_by_text('已保存在這個瀏覽器。', exact=False)).to_be_visible()
+    risk = notice.get_by_text('清除Cookie或工作階段到期後可能無法取回', exact=False)
+    expect(risk).not_to_be_visible()
+    notice.get_by_text('了解更多').click()
+    expect(risk).to_be_visible()
+    notice.get_by_text('了解更多').click()
+
+    lumi = page.locator('.today-lumi')
+    egg = lumi.get_by_role('button', name='點一下，叫醒 Lumi')
     expect(egg).to_be_visible()
+    art = egg.locator('.egg-rest')
+    expect(art).to_be_visible()
+    page.wait_for_function('document.querySelector(".today-lumi .egg-rest")?.naturalHeight > 0')
+    egg_box, card_box = art.bounding_box(), lumi.bounding_box()
+    assert egg_box['height'] >= 96
+    assert abs((egg_box['x'] + egg_box['width'] / 2) - (card_box['x'] + card_box['width'] / 2)) <= 2
+    copy = lumi.locator('.hero-copy p')
+    expect(copy).to_have_text('點一下，叫醒 Lumi')
+    prompt_size = copy.evaluate('(p) => getComputedStyle(p).fontSize')
     egg.click()
-    expect(page.get_by_text('我是 Lumi。先完成今天第一件事吧。')).to_be_visible()
+    expect(copy).to_have_text('我是 Lumi。先完成今天第一件事吧。')
+    expect(copy).to_have_count(1)
     page.reload()
     expect(egg).to_have_count(0)
-    expect(page.get_by_text('我是 Lumi。先完成今天第一件事吧。')).to_be_visible()
+    message = page.request.get(BASE+'/api/state').json()['lumi']['message']
+    expect(copy).to_have_text(message)
+    expect(copy).to_have_count(1)
+    expect(copy).to_have_css('font-size', prompt_size)
 
     nav = page.get_by_role('navigation', name='主要導覽')
     expect(nav.get_by_role('link')).to_have_count(3)
     for name in ('今天', '目標', '紀錄'):
         expect(nav.get_by_role('link', name=name, exact=True)).to_be_visible()
     expect(nav.get_by_role('link', name='今天')).to_have_attribute('aria-current', 'page')
+    nav.get_by_role('link', name='紀錄').click()
+    history = page.get_by_role('heading', name='收藏每一段真實。')
+    expect(history).to_be_visible()
+    expect(page.locator('.heading .eyebrow')).to_have_count(0)
+    retry = page.get_by_role('button', name='重試已刪草稿的本機素材清理')
+    expect(retry).to_have_count(0)
+    page.evaluate('''owner => {
+        localStorage.setItem('lifeworld:deleted-draft-media-cleanup',
+            JSON.stringify([{owner, id: 'synthetic-deleted-draft'}]));
+    }''', me['owner_id'])
+    nav.get_by_role('link', name='今天').click()
+    expect(lumi).to_be_visible()
+    nav.get_by_role('link', name='紀錄').click()
+    expect(retry).to_be_visible()
+    retry.click()
+    expect(retry).to_have_count(0)
+
+    page.get_by_role('link', name='＋ 新的經歷').click()
+    expect(page.get_by_role('heading', name='記錄這一刻。')).to_be_visible()
+    expect(page.locator('.heading .eyebrow')).to_have_count(0)
+
     for route in ('people', 'connections'):
         page.evaluate('(route) => location.hash = route', route)
         expect(page.locator('#connections-explorer')).to_be_visible()

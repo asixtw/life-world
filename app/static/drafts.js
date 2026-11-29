@@ -7,7 +7,10 @@ window.DraftsUI=(()=>{
  function owner(){return c.state.me?.owner_id||'';}
  function queue(){let items=[];try{const saved=JSON.parse(localStorage.getItem(key)||'[]');if(Array.isArray(saved))items=saved.filter(x=>typeof x?.owner==='string'&&typeof x?.id==='string');}catch{}return [...new Map([...items,...transient].map(x=>[x.owner+':'+x.id,x])).values()];}
  function remember(item){const items=queue().filter(x=>!(x.owner===item.owner&&x.id===item.id));items.push(item);transient=items;try{localStorage.setItem(key,JSON.stringify(items));}catch{c.toast('瀏覽器無法保存素材清理重試，請保持此頁。');}}
- async function retryLocalCleanup(){const who=owner();for(const item of queue().filter(x=>x.owner===who)){try{await MediaUI.clearDraft(item.owner,item.id);transient=queue().filter(x=>!(x.owner===item.owner&&x.id===item.id));try{localStorage.setItem(key,JSON.stringify(transient));}catch{}}catch{return false;}}return true;}
+ // 只顯示與重試目前帳號的清理項目。
+ function pendingLocalCleanup(){const who=owner();return who?queue().filter(x=>x.owner===who):[];}
+ function hasPendingLocalCleanup(){return pendingLocalCleanup().length>0;}
+ async function retryLocalCleanup(){for(const item of pendingLocalCleanup()){try{await MediaUI.clearDraft(item.owner,item.id);transient=queue().filter(x=>!(x.owner===item.owner&&x.id===item.id));try{localStorage.setItem(key,JSON.stringify(transient));}catch{}}catch{return false;}}return true;}
  async function handleClick(action,target){
   if(action==='delete-saved-draft'){
    const d=c.state.world?.drafts.find(d=>d.id===target.dataset.id);if(!d)return true;
@@ -23,8 +26,13 @@ window.DraftsUI=(()=>{
    if(owner()===d.owner){await c.refresh();await c.render();c.toast(cleaned?'已刪除伺服器草稿及這份本機素材。':'伺服器草稿已刪除，但本機素材尚未清理；可重試清理。');}
    return true;
   }
-  if(action==='retry-draft-media-cleanup'){c.toast(await retryLocalCleanup()?'本機草稿素材已清理。':'本機清理仍未完成，請稍後重試。');return true;}
+  if(action==='retry-draft-media-cleanup'){
+   const cleaned=await retryLocalCleanup();
+   if(!hasPendingLocalCleanup())target.remove();
+   c.toast(cleaned?'本機草稿素材已清理。':'本機清理仍未完成，請稍後重試。');
+   return true;
+  }
   return false;
  }
- return {initialize,handleClick,retryLocalCleanup};
+ return {initialize,handleClick,retryLocalCleanup,hasPendingLocalCleanup};
 })();

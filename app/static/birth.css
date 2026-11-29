@@ -14,5 +14,3 @@
 @media(prefers-reduced-motion:reduce){.birth-egg,.birth-crack{transition:none;}}
 
 [data-home-birth] {width:100%;}
-[data-home-birth] .birth-scene {min-height:230px;}
-[data-home-birth] .birth-egg {width:138px;height:178px;}
