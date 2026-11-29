@@ -71,8 +71,12 @@ def test_shell_preserves_four_step_confirmation_and_navigation(client,app,width)
         page.locator('[data-workflow-pick="'+person['id']+'"]').click()
         page.locator('[data-workflow-role]').first.select_option('interaction')
         # 開關頁首選單不能重建表單；關閉後繼續原人物與活動量。
+        if width <= 760:
+            page.get_by_role('button', name='更多選項').click()
         page.locator('#audio-preferences summary').click()
         page.locator('#audio-preferences summary').click()
+        if width <= 760:
+            page.get_by_role('button', name='更多選項').click()
         expect(page.locator('#raw-text')).to_have_value('合成原文：今天和小安練習半小時。')
         page.locator('[data-experience-review]').click()
         expect(page.locator('#review-form')).to_be_visible()
@@ -130,6 +134,7 @@ def test_existing_install_help_is_optional_and_platform_specific(app,ua,expected
         page.goto(base+'/');expect(page.locator('#app .welcome')).to_be_visible()
         expect(page.locator('#app')).to_have_attribute('aria-busy','false')
         calls.clear()
+        page.get_by_role('button', name='更多選項').click()
         page.locator('.intro-menu summary').click()
         page.locator('[data-pwa-open]').click()
         dialog=page.locator('#pwa-install-dialog')
@@ -158,6 +163,7 @@ def test_existing_native_prompt_requires_click_and_never_fakes_success(app,outco
             event.prompt=()=>{window.promptCount++;if(outcome==='error')throw new Error('synthetic prompt failure');return Promise.resolve();};
             event.userChoice=Promise.resolve({outcome});dispatchEvent(event);
         }''',outcome)
+        page.get_by_role('button', name='更多選項').click()
         page.locator('.intro-menu summary').click();page.locator('[data-pwa-open]').click()
         assert page.evaluate('promptCount')==0
         page.locator('[data-pwa-prompt]').click()

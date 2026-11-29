@@ -2,11 +2,13 @@
 
 更新：2026-10-29。這份紀錄區分本機 v0.4 候選、前次已發布基準、暫定目標與歷史快照。
 
-具名任務更新：Boyi（產品）、Jerry／jerry（全端）、歐桑（資料庫／Pro 協作）。本次新增[歐桑完整交付任務](PROMPT_OUSANG_START.md)，包含[十五位模擬人物](PROMPT_SIMULATION_001.md)與[完整美術／元件／動效](ART_DELIVERY_SPEC.md)，Boyi 已確認通知同仁並作正式任務；目前只有指引更新，成果未交付。共同起點須使用包含這次文件的 commit，不只使用舊 `d82171a`。
+團隊目前只有 Boyi，由 Boyi 負責產品決策與核准，Life World PM 負責規劃、Codex 實作、測試與交付。Jerry 與歐桑的原分工已於 2026-11-29 停用。
+
+原具名任務紀錄：Boyi（產品）、Jerry／jerry（全端）、歐桑（資料庫／Pro 協作）。本次新增[歐桑完整交付任務](PROMPT_OUSANG_START.md)，包含[十五位模擬人物](PROMPT_SIMULATION_001.md)與[完整美術／元件／動效](ART_DELIVERY_SPEC.md)，Boyi 已確認通知同仁並作正式任務；目前只有指引更新，成果未交付。共同起點須使用包含這次文件的 commit，不只使用舊 `d82171a`。
 
 ## GitHub 共用起點與 v0.4 候選
 
-使用者已授權將目前 App、共同產品規格、存放與協作規則發布至 `asixtw/life-world`。團隊優先 clone 此儲存庫，以產品／全端提供的本次發布完整 commit 開工，記錄於每張任務卡；不是繼續依賴下方舊來源包。GitHub 的本文件隨發布提交保存，v0.4 候選測試見[本次發布檢查](../GITHUB_PUBLISH_V0_4.md)，前次發布見[歷史檢查](../GITHUB_PUBLISH.md)，開工步驟見[協作規則](../../CONTRIBUTING.md)。
+使用者已授權將目前 App、共同產品規格、存放與協作規則發布至 `asixtw/life-world`。團隊優先 clone 此儲存庫，以 Life World PM 核對的發布完整 commit 開工，記錄於每張任務卡；不是繼續依賴下方舊來源包。GitHub 的本文件隨發布提交保存，v0.4 候選測試見[本次發布檢查](../GITHUB_PUBLISH_V0_4.md)，前次發布見[歷史檢查](../GITHUB_PUBLISH.md)，開工步驟見[協作規則](../../CONTRIBUTING.md)。
 
 2026-10-29 發布審查讀回的 GitHub `main` 為 `1c9d502f32688bcc3c73e4b99a2cc3724c179047`（App v0.3.0）；這是當時觀察值，不是 v0.4 發布成功證據。v0.4 發布前檢查見[本次檢查](../GITHUB_PUBLISH_V0_4.md)。發布後由整合負責人提供新的完整 commit；同仁先保護未提交工作，再整合指定版本。下方快照與指紋只核對歷史來源，不用來驗證已變更的 v0.4 程式。
 
@@ -24,7 +26,6 @@
 
 | 項目 | 方向／尚待實作 |
 |---|---|
-| 人力 | 三人；產品／體驗、全端整合審查、資料品質／AI 製作；沒有專職前端 |
 | 前端 | React＋TypeScript，Vite／React Router；核心頁先移植，沿用既有導覽與產品規則 |
 | 後端與 DB | 保留 Python／FastAPI，遷移 PostgreSQL，保留 owner／ID／來源／精確貢獻／帳本 |
 | 部署 | 前後端同在 GCP；Cloud Run Web 提供 React 靜態產物與 API 同源；Cloud SQL PostgreSQL、私人 Cloud Storage |
@@ -34,7 +35,7 @@
 | 試用 | 5–8 人手機網頁；POC 不做原生 App；11/13 為目標，非全部上線承諾 |
 | Vercel／Node.js | 前輪提案，本次未採用；不據此新增第二個後端或部署平台 |
 
-現有 API 與 SQLite migration 不能直接充當 PG／雲端契約；由 LW-TECH-001 逐項評審。技術方向不代表本輪已授權或完成遷移工程。
+現有 API 與 SQLite migration 不能直接充當 PG／雲端契約；由 Life World PM 依 LW-TECH-001 逐項核對後交 Boyi 核准。技術方向不代表本輪已授權或完成遷移工程。
 
 ## 歷史交接快照（v0.3 前的保存，非新共同起點）
 

@@ -28,11 +28,18 @@ def test_first_confirmation_within_eight_clicks(page):
     click, clicks = start_first_goal(page)
     assert page.evaluate('scrollY') == 0
     expect(page.get_by_text('我是 Lumi。先完成今天第一件事吧。')).to_be_in_viewport(ratio=1)
-    expect(page.get_by_text('🔥 連續 0 天', exact=True)).to_be_in_viewport(ratio=1)
+    expect(page.get_by_text('今天開始第 1 天', exact=True)).to_be_in_viewport(ratio=1)
+    expect(page.locator('.today-lumi')).to_be_in_viewport(ratio=1)
+    expect(page.get_by_role('heading', name='今天 0/3', exact=True)).to_be_in_viewport(ratio=1)
     habits = page.get_by_role('list', name='我的三個習慣')
     expect(habits.get_by_role('listitem')).to_have_count(3)
-    for row in habits.get_by_role('listitem').all():
-        expect(row.get_by_role('button', name='做完了')).to_be_in_viewport(ratio=1)
+    actions = habits.get_by_role('button', name='做完了', exact=True)
+    expect(actions).to_have_count(3)
+    nav_top = page.locator('.sidebar').bounding_box()['y']
+    for action in actions.all():
+        expect(action).to_be_in_viewport(ratio=1)
+        bounds = action.bounding_box()
+        assert bounds['y'] + bounds['height'] <= nav_top
 
     writes = []
     page.on('request', lambda req: writes.append(req.url) if req.method == 'POST' else None)
@@ -60,12 +67,57 @@ def test_first_confirmation_within_eight_clicks(page):
     assert len(world['experiences']) == len(world['rewards']['events']) == 1
 
 
+def test_mobile_topbar_keeps_settings_and_account_accessible(page):
+    start_first_goal(page)
+    topbar = page.locator('.topbar')
+    assert topbar.bounding_box()['height'] <= 48
+    expect(topbar.locator('.breadcrumb')).to_be_hidden()
+    more = topbar.get_by_role('button', name='更多選項')
+    sound = topbar.get_by_text('聲音設定', exact=True)
+    about = topbar.get_by_text('關於', exact=True)
+    account = topbar.get_by_role('button', name='帳號設定')
+    expect(account).to_have_text('訪客模式')
+    expect(sound).to_be_hidden()
+    expect(about).to_be_hidden()
+    more.click()
+    sound.click()
+    expect(topbar.get_by_role('checkbox', name='音效')).to_be_visible()
+    expect(topbar.get_by_role('checkbox', name='音樂')).to_be_visible()
+    sound.click()
+    about.click()
+    expect(topbar.locator('#about-google')).to_be_visible()
+    topbar.get_by_role('button', name='加到主畫面').click()
+    install = page.locator('#pwa-install-dialog')
+    expect(install).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(install).to_be_hidden()
+    page.keyboard.press('Escape')
+    expect(more).to_be_focused()
+    expect(more).to_have_attribute('aria-expanded', 'false')
+    account.click()
+    expect(page.locator('#account-dialog')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(page.locator('#account-dialog')).to_be_hidden()
+
+    page.set_viewport_size({'width': 1440, 'height': 844})
+    expect(topbar.locator('.breadcrumb')).to_be_visible()
+    expect(more).to_be_hidden()
+    expect(sound).to_be_visible()
+    expect(about).to_be_visible()
+
 
 def test_quick_confirm_retry_after_lost_response(page):
     click, _ = start_first_goal(page)
     click('做完了', page.get_by_role('list', name='我的三個習慣').get_by_role('listitem').first)
     sheet = page.get_by_role('dialog', name='背 20 個單字，做完了？')
-    sheet.get_by_role('spinbutton').fill('0.25')
+    quantity = sheet.get_by_role('spinbutton', name='數量')
+    for invalid in ('0', ''):
+        quantity.fill(invalid)
+        click('確認', sheet)
+        expect(sheet.get_by_role('alert')).to_have_text('請輸入大於 0 的數量。')
+    quantity.fill('0.25')
+    expect(sheet.get_by_role('alert')).to_be_empty()
+    expect(sheet.get_by_role('status')).to_be_empty()
     note = sheet.get_by_placeholder('想記一句話嗎？（選填）')
     note.fill('今天先複習四分之一')
     confirmations, drafts = [], []

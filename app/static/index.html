@@ -63,7 +63,16 @@
       <div class="sidebar-bottom"><span class="status-dot"></span> Life World 測試版<span>你的世界，從真實的一小步開始。</span></div> <!-- 顯示不依賴部署位置的測試版標籤 -->
     </aside> <!-- 結束此頁面結構區塊 -->
     <main> <!-- 宣告頁面主要內容區域 -->
-      <header class="topbar"><span class="breadcrumb">我的小小宇宙 <span>／</span> <b id="page-label">歡迎</b></span><details id="audio-preferences"><summary>聲音設定</summary></details><details class="intro-menu"><summary>關於</summary><div class="intro-panel"><button type="button" data-pwa-open>加到主畫面</button><p id="about-google">Google 登入尚未啟用。可先以訪客操作；既有帳號入口供授權測試帳號使用，尚未完成跨裝置 Google 恢復驗收。</p><p>資料儲存於目前連線的服務。訪客尚無帳號恢復保障；請用虛構內容測試。</p></div></details><span id="public-account-code" hidden aria-hidden="true"></span><button id="account-button" class="avatar" data-action="account" aria-label="帳號設定">○</button></header> <!-- 顯示頁面路徑與帳號設定入口 -->
+      <header class="topbar">
+        <span class="breadcrumb">我的小小宇宙 <span>／</span> <b id="page-label">歡迎</b></span>
+        <button type="button" id="topbar-more" aria-label="更多選項" aria-expanded="false" aria-controls="topbar-options">⋯</button>
+        <div id="topbar-options">
+          <details id="audio-preferences"><summary>聲音設定</summary></details>
+          <details class="intro-menu"><summary>關於</summary><div class="intro-panel"><button type="button" data-pwa-open>加到主畫面</button><p id="about-google">Google 登入尚未啟用。可先以訪客操作；既有帳號入口供授權測試帳號使用，尚未完成跨裝置 Google 恢復驗收。</p><p>資料儲存於目前連線的服務。訪客尚無帳號恢復保障；請用虛構內容測試。</p></div></details>
+        </div>
+        <span id="public-account-code" hidden aria-hidden="true"></span>
+        <button id="account-button" class="avatar" data-action="account" aria-label="帳號設定">○</button>
+      </header>
       <div id="notice" role="status" aria-live="polite"></div> <!-- 以無障礙即時區域顯示錯誤與狀態 -->
       <div id="app-loading" role="status" aria-live="polite" hidden>正在載入，請稍候…</div> <!-- 較慢切頁保留可理解回饋 -->
       <div id="app" class="content" aria-busy="true"><div class="boot-skeleton" role="status"><p>正在打開你的世界…</p><div class="skeleton-line" aria-hidden="true"></div><div class="skeleton-panel" aria-hidden="true"></div></div></div> <!-- 依目前路由置換的主內容容器 -->

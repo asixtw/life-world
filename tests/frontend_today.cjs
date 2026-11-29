@@ -69,3 +69,49 @@ assert.match(home, /data-quick-action="b"/);
 assert.equal([...home.matchAll(/✓ 已完成/g)].length, 2);
 assert.match(home, /12\/1 沒有紀錄。3 天內補記，可以保住 4 天連續。/);
 assert.match(home, /#record\?goal=goal-1&repair=2026-12-01/);
+
+for (const [current, lastRecordDate, label, showFreezes] of [
+  [0, null, '今天開始第 1 天', false],
+  [0, '2026-11-24', '今天重新開始第 1 天', true],
+  [3, '2026-11-29', '🔥 連續 3 天', true],
+]) {
+  const html = today.view({...world, streak: {
+    current, last_record_date: lastRecordDate, freezes_left: 2, repairable_dates: [],
+  }}, 'owner-1');
+  assert.ok(html.includes('<strong>' + label + '</strong>'));
+  assert.equal(html.includes('aria-label="凍結'), showFreezes);
+}
+
+const input = {};
+const error = {};
+const form = {
+  querySelector: selector => ({
+    '[data-quick-fields]': {}, '[data-quantity-input]': input,
+    '.primary': {}, '[data-quick-cancel]': {}, '[data-quick-error]': error,
+  })[selector],
+  elements: {note: {value: ''}},
+};
+const sheet = {querySelector: () => form, showModal() {}};
+document.querySelector = () => sheet;
+global.state = {me: {owner_id: 'owner-1'}, world: {
+  goals: [{...goal, status: 'active', actions: [{id: 'a', title: '閱讀', unit: '次'}]}],
+}};
+today.open({dataset: {goal: goal.id, quickAction: 'a'}});
+assert.match(sheet.innerHTML, /閱讀，做完了？/);
+assert.match(sheet.innerHTML, /<label[^>]*>數量<\/label>/);
+assert.doesNotMatch(sheet.innerHTML, /由你確認本次貢獻|空白或 0 不累計|通常填整數/);
+assert.match(QuantityUI.fields(state.world.goals[0], [], esc), /通常填整數/);
+
+global.ExperienceValidation = {quantity: () => ''};
+input.validity = {badInput: false};
+const submitEvent = {preventDefault() {}, stopPropagation() {}};
+(async () => {
+  for (const value of ['', '0']) {
+    input.value = value;
+    await form.onsubmit(submitEvent);
+    assert.equal(error.textContent, '請輸入大於 0 的數量。');
+  }
+})().catch(failure => {
+  console.error(failure);
+  process.exitCode = 1;
+});

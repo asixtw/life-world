@@ -136,6 +136,8 @@ def test_lw_pwa_baseline(tmp_path,monkeypatch,width,height):
             go('goal-new','#goal-new','#goal-form',('#goal-form button[type=submit]',))
             context.clear_cookies()
             go('welcome','#welcome','#app .welcome',('[data-action=guest]',),width==390)
+            if width <= 760:
+                page.get_by_role('button', name='更多選項').click()
             page.locator('.intro-menu summary').click();page.locator('[data-pwa-open]').first.click()
             measure('install-modal',('#pwa-install-dialog .pwa-footer .primary',),width==390)
             manifest=page.request.get(base+'/static/mobile-manifest-v1.webmanifest')

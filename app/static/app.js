@@ -469,6 +469,23 @@ function leaveDialog(route) { // 離開前提供保存草稿、繼續編輯或�
   state.pendingRoute = route; // 執行「離開前提供保存草稿、繼續編輯或明確捨棄」的目前處理步驟
   dialog(`<h2 id="account-heading">離開前，留住這段內容。</h2><p class="small muted">目前有尚未保存的修改。可以保存草稿並離開、繼續編輯，或捨棄本次未保存修改。已保存到伺服器的草稿仍會保留，不會在此刪除。${$('#record-form') ? '這份原始記錄也可以先存成草稿。' : ''}</p><div class="button-row">${$('#record-form') ? button('keep-local-and-leave','保留此裝置草稿並離開','secondary') : ''}${$('#record-form')||$('#review-form')?button('save-and-leave','先存草稿並離開'):''}${button('stay-on-form','繼續編輯','secondary')}${button('discard-and-leave','捨棄未保存修改並離開','danger')}</div>`); // 執行「離開前提供保存草稿、繼續編輯或明確捨棄」的目前處理步驟
 } // 結束目前回呼、區塊或模組定義
+document.addEventListener('click', event => {
+  const more = $('#topbar-more');
+  if (!more) return;
+  if (event.target.closest('#topbar-more')) {
+    more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
+  } else if (!event.target.closest('#topbar-options, dialog')) {
+    // 安裝引導關閉後會把焦點還給選單內的「加到主畫面」。
+    more.setAttribute('aria-expanded', 'false');
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !event.target.closest('#topbar-more, #topbar-options')) return;
+  const more = $('#topbar-more');
+  if (more.getAttribute('aria-expanded') !== 'true' || !more.getClientRects().length) return;
+  more.setAttribute('aria-expanded', 'false');
+  more.focus();
+});
 document.addEventListener('click', event => { // 監聽點擊
   const anchor = event.target.closest('a[href^="#"]'); // 尋找使用者點選的站內 hash 連結
   if (anchor?.dataset.action) return; // 對話框入口由操作事件處理，避免只開對話框時鎖住頁面。

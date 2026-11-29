@@ -1,5 +1,10 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-29 MLP P0 快速確認、手機頂部列與狀態文案
+
+- 原 pytest 命令受沙盒 Unix socket 寫入限制而中止。使用 repo 外既有的 pipe 相容層執行 `PYTHONPATH=/tmp/lw-pytest-wakeup LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider`，844 passed / 0 failed，96 skipped，1 xfailed。
+- `PYTHONPATH=tests .venv/bin/python -m pytest browser_tests --collect-only -q -p no:cacheprovider` 收集 367 項。瀏覽器操作 NOT RUN。待驗項目包括 390×844 首屏、48px 頂部列、原有功能入口、桌面導覽及快速確認的空白／零值提示。
+
 ## 2026-11-29 MLP P0 首次體驗微調
 
 - 使用 repo 外既有 asyncio pipe 相容層執行 `PYTHONPATH=/tmp/lw-pytest-wakeup LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider`。844 passed / 0 failed，96 skipped，1 xfailed。

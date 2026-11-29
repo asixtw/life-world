@@ -1,16 +1,16 @@
 # Life World App 工作指引
 
-更新：2026-10-29。適用本儲存庫；完整共同指引見 [PRODUCT_GUIDE](docs/PRODUCT_GUIDE.md)。本檔保留長期規則，POC 日期、人力及優先情境改在完整指引的「目前開發階段」更新。
+更新：2026-11-29（分工）。適用本儲存庫；完整共同指引見 [PRODUCT_GUIDE](docs/PRODUCT_GUIDE.md)。本檔保留長期規則，POC 日期、人力及優先情境改在完整指引的「目前開發階段」更新。
 
 ## 開始工作
 
 - 預設使用繁體中文。先讀 [README](README.md)、[共同研發指引](docs/PRODUCT_GUIDE.md)，再依任務核對 [U-01～06](docs/context/LATEST_PRODUCT_DECISIONS_2026-10-27.md)、[需求](docs/REQUIREMENTS.md)、[架構](docs/ARCHITECTURE.md)、[API](docs/API.md)、[後續工作](docs/ROADMAP.md)及相關程式，不要求每次通讀全部資料。
 - [EVOLUTION](docs/EVOLUTION.md)記錄實作與原型演進；討論、候選模型及原型不自動視為正式需求。文件衝突須指出，不默默覆蓋已確認方向。
-- 現有 App 是 Python／FastAPI、SQLite、原生 JavaScript／HTML／CSS。2026-10-28 使用者確認的暫定目標是 React＋TypeScript、保留 Python、PostgreSQL 與 GCP；目前未遷移。[三人協作基準](docs/team/BASELINE.md)區分現況與目標，[工作包](docs/team/TASK_BOARD.md)限定修改範圍；UI 第一包僅可在獨立展示目錄建立 React，不據此改寫正式程式／資料模型或新增未評審依賴。
-- 團隊現為三人、沒有專職前端；產品由使用者確認，全端負責技術整合／審查，資料夥伴做資料核對與分批 AI 製作。先讀[協作入口](docs/team/README.md)，不得把文件／模擬／未執行案例標成工程完成。AI 廠商不預設。
+- 現有 App 是 Python／FastAPI、SQLite、原生 JavaScript／HTML／CSS。2026-10-28 使用者確認的暫定目標是 React＋TypeScript、保留 Python、PostgreSQL 與 GCP；目前未遷移。[協作基準](docs/team/BASELINE.md)區分現況與目標，[工作包](docs/team/TASK_BOARD.md)限定修改範圍；UI 第一包僅可在獨立展示目錄建立 React，不據此改寫正式程式／資料模型或新增未評審依賴。
+- 團隊目前只有 Boyi，由 Boyi 負責產品決策與核准，Life World PM 負責規劃、Codex 實作、測試與交付。Jerry 與歐桑的原分工已於 2026-11-29 停用。先讀[協作入口](docs/team/README.md)，不得把文件／模擬／未執行案例標成工程完成。AI 廠商不預設。
 - 團隊共用[規格索引](docs/SPEC_INDEX.md)、[存放規則](docs/STORAGE_RULES.md)與[協作規則](CONTRIBUTING.md)，以共同 Git commit 開工。公開倉庫不放真實資料、媒體、金鑰或私有備份；未決留存／刪除政策明列待決，不擅自設定自動刪除。後續工作以個別分支／PR 交付；本次使用者另行授權發布共同基準。
 - 真實資料、帳號、積分及舊資料相容須保護；測試使用隔離資料，不把資料庫、憑證或真實客戶內容寫入測試證據。
-- 具名分工為 Boyi（產品／體驗）、Jerry／jerry（技術整合／審查）、歐桑（資料庫／Pro 協作及製作）。依[總入口](docs/team/PROMPT_OUSANG_START.md)及[完整規格 v1.1](docs/team/ART_DELIVERY_SPEC.md)執行：原十三類加音效第十四類，P0 操作核心、P1 房間／六姿勢／美術／動效、P2 五種音效各兩候選，分批自測／交審、最終整包交齊。已有合格候選沿用，文件、資產、展示與正式接入分開驗收；Boyi 已確認 2026-10-29 本機修訂，尚未公告／發布，不沿用先前批次授權。demo 不寫正式資料，AI 供應商、封測入口及雲端政策仍待決。
+- 資產製作規格見[完整規格 v1.1](docs/team/ART_DELIVERY_SPEC.md)：原十三類加音效第十四類，P0 操作核心、P1 房間／六姿勢／美術／動效、P2 五種音效各兩候選，分批自測／交審、最終整包交齊。已有合格候選沿用，文件、資產、展示與正式接入分開驗收；Boyi 已確認 2026-10-29 本機修訂，尚未公告／發布，不沿用先前批次授權。demo 不寫正式資料，AI 供應商、封測入口及雲端政策仍待決。
 
 ## 變更同步與規則發布
 

@@ -18,9 +18,9 @@
 
 開發入口：[共同產品研發指引](docs/PRODUCT_GUIDE.md)、[Codex 專案規則](AGENTS.md)、[App 與原型功能演進](docs/EVOLUTION.md)。App 目前為 v0.4.0；交會已取代星圖，接入真實經歷、來源與人工人物配對。原 Connections v0.3 設計原型另外保留。
 
-團隊先讀[共同規格入口](docs/SPEC_INDEX.md)、[檔案／素材存放規則](docs/STORAGE_RULES.md)、[分支與審查規則](CONTRIBUTING.md)，再到[三人協作入口](docs/team/README.md)領取任務與完整指令。共同起點以本次發布的 Git commit 為準；本機快照保留作歷史備份。PostgreSQL 已新增本機 PG18 Adapter；React Web main 已依使用者回報部署；API 的 GCP 建置、連線與部署仍待驗收；AI 供應商未定。文件發布不提升 App 版本，v0.4 候選的測試與待發範圍見[發布檢查](docs/GITHUB_PUBLISH_V0_4.md)；[v0.3 發布紀錄](docs/GITHUB_PUBLISH.md)保留為歷史。
+團隊先讀[共同規格入口](docs/SPEC_INDEX.md)、[檔案／素材存放規則](docs/STORAGE_RULES.md)、[分支與審查規則](CONTRIBUTING.md)，再到[協作入口](docs/team/README.md)核對分工與工作包。共同起點以本次發布的 Git commit 為準；本機快照保留作歷史備份。PostgreSQL 已新增本機 PG18 Adapter；React Web main 已依使用者回報部署；API 的 GCP 建置、連線與部署仍待驗收；AI 供應商未定。文件發布不提升 App 版本，v0.4 候選的測試與待發範圍見[發布檢查](docs/GITHUB_PUBLISH_V0_4.md)；[v0.3 發布紀錄](docs/GITHUB_PUBLISH.md)保留為歷史。
 
-**具名分工：Boyi（產品／體驗）、Jerry／jerry（全端整合／審查）、歐桑（資料庫／Pro 協作及製作）。**歐桑從[任務總入口](docs/team/PROMPT_OUSANG_START.md)讀取[完整規格 v1.1](docs/team/ART_DELIVERY_SPEC.md)及[三組十五位／可玩模組](docs/team/PROMPT_SIMULATION_001.md)。原十三類加音效第十四類，按 P0 操作核心、P1 房間／角色／美術／動效、P2 音效分批製作／審查，最後整包交齊。Boyi 已確認本機修訂；新版尚未公告／發布或完成工程驗收，既有候選先核對沿用與缺口。十五位／三封面維持 demo，封測入口與正式版保留待評估。
+團隊目前只有 Boyi，由 Boyi 負責產品決策與核准，Life World PM 負責規劃、Codex 實作、測試與交付。Jerry 與歐桑的原分工已於 2026-11-29 停用。 既有製作參考見[完整規格 v1.1](docs/team/ART_DELIVERY_SPEC.md)及[三組十五位／可玩模組](docs/team/PROMPT_SIMULATION_001.md)。原十三類加音效第十四類，按 P0 操作核心、P1 房間／角色／美術／動效、P2 音效分批製作／審查，最後整包交齊。Boyi 已確認本機修訂；新版尚未公告／發布或完成工程驗收，既有候選先核對沿用與缺口。十五位／三封面維持 demo，封測入口與正式版保留待評估。
 
 ## 啟動
 

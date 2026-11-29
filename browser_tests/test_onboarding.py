@@ -19,6 +19,8 @@ def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
     page.get_by_role('button', name='關閉', exact=True).click()
     expect(page.get_by_text('訪客模式：資料先存在這個瀏覽器。')).to_be_visible()
     expect(page.locator('#about-google')).not_to_be_visible()
+    if width <= 760:
+        page.get_by_role('button', name='更多選項').click()
     page.get_by_text('關於', exact=True).click()
     expect(page.get_by_text('訪客尚無帳號恢復保障', exact=False)).to_be_visible()
     page.get_by_text('關於', exact=True).click()

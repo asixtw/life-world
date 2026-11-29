@@ -28,6 +28,9 @@ const TodayUI = (() => {
     if (!world) return `<div class="today-page">${lumiCard}<section class="card"><p role="alert">暫時無法讀取最新資料，請重試。</p><button type="button" class="primary" data-home-retry>重新讀取</button></section></div>`;
 
     const {streak} = world;
+    const firstDay = streak.current === 0 && streak.last_record_date === null;
+    const streakLabel = streak.current > 0 ? `🔥 連續 ${streak.current} 天` :
+      firstDay ? '今天開始第 1 天' : '今天重新開始第 1 天';
     const goals = world.goals.filter(GoalsUI.open);
     const goal = goals.length === 1 ? goals[0] : null;
     const ids = new Set(world.today_done_action_ids);
@@ -56,10 +59,10 @@ const TodayUI = (() => {
       : `<section class="card">${link('goal-new', '建立新目標', 'secondary')}</section>`;
     return `<div class="today-page">
       <div class="today-status" aria-label="連續紀錄">
-        <strong>🔥 連續 ${streak.current} 天</strong>
-        <details><summary aria-label="凍結 ❄ ${streak.freezes_left}">❄ ${streak.freezes_left}</summary>
+        <strong>${streakLabel}</strong>
+        ${firstDay ? '' : `<details><summary aria-label="凍結 ❄ ${streak.freezes_left}">❄ ${streak.freezes_left}</summary>
           <p>漏一天會自動用掉 1 個，連續 7 天補回 1 個，最多 2 個。</p>
-        </details>
+        </details>`}
         ${streak.today_done ? '<span class="today-done">今天已完成</span>' : ''}
       </div>
       ${lumiCard}
@@ -82,10 +85,10 @@ const TodayUI = (() => {
     const key = owner + ':' + action.id;
     const sheet = document.querySelector('#quick-confirm');
     const previous = attempts.get(key);
-    sheet.innerHTML = `<form>
+    sheet.innerHTML = `<form novalidate>
       <h2 id="quick-confirm-title">${esc(action.title)}，做完了？</h2>
       <fieldset data-quick-fields>
-        ${QuantityUI.fields({actions: [action]}, [{action_id: action.id, quantity: previous?.quantity || '1'}], esc)}
+        ${QuantityUI.fields({actions: [action]}, [{action_id: action.id, quantity: previous?.quantity || '1'}], esc, {compact: true})}
         <label class="field">備註<textarea name="note" maxlength="20000" placeholder="想記一句話嗎？（選填）">${esc(previous?.note || '')}</textarea></label>
       </fieldset>
       <p role="alert" data-quick-error></p>
@@ -100,6 +103,7 @@ const TodayUI = (() => {
     let busy = false;
     input.required = true;
     fields.disabled = !!previous?.uncertain;
+    input.oninput = () => {error.textContent = '';};
     cancel.onclick = () => sheet.close();
     sheet.oncancel = event => {if (busy) event.preventDefault();};
     form.onsubmit = async event => {
@@ -108,7 +112,9 @@ const TodayUI = (() => {
       if (busy) return;
       const quantity = input.value;
       const note = form.elements.note.value;
-      const invalid = ExperienceValidation.quantity(quantity) || (!Number(quantity) ? '請輸入大於 0 的數量。' : '');
+      // 由提交驗證顯示一致的錯誤文案，仍保留完整數量的精度與上限。
+      const invalid = input.validity.badInput ? '請輸入完整的活動數量。' :
+        Number(quantity) <= 0 ? '請輸入大於 0 的數量。' : ExperienceValidation.quantity(quantity);
       if (invalid) {
         error.textContent = invalid;
         return;

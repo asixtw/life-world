@@ -64,6 +64,8 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 #quick-confirm fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+#quick-confirm [data-quick-error]:empty,
+#quick-confirm [data-quantity-status]:empty { margin: 0; }
 #quick-confirm textarea { min-height: 4rem; }
 #celebration { width: min(calc(100% - 2rem), 28rem); text-align: center; }
 #celebration h2 { font-size: clamp(1.8rem, 8vw, 3rem); }
