@@ -136,14 +136,21 @@ class AlphaDatabase:
         if self.backend=='postgresql':
             tables=[r['name'] for r in c.execute("SELECT relname AS name FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relkind='r'").fetchall()]
         else:tables=[r['name'] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
-        total=0
+        names=[]
         for table in tables:
             if table=='schema_migrations':continue # immutable deployment receipts, runtime has no access
             if not re.fullmatch('[a-z_][a-z0-9_]*',table):raise protection_unavailable()
-            if self.backend=='postgresql':
-                total+=int(c.execute('SELECT COALESCE(sum(octet_length(to_jsonb(budget_row)::text)),0) AS bytes FROM "'+table+'" budget_row').fetchone()['bytes'])
-            else:
-                total+=sum(len(json.dumps(dict(row),ensure_ascii=False,default=str,separators=(',',':')).encode()) for row in c.execute('SELECT * FROM "'+table+'"').fetchall())
+            names.append(table)
+        if not names:
+            return 0
+        if self.backend=='postgresql':
+            # 單一聚合查詢，避免冷啟動時對每張表各跑一趟往返（目前約 40+ 張表會拖到 10 秒以上）。
+            parts=['SELECT COALESCE(sum(octet_length(to_jsonb(budget_row)::text)),0) AS bytes FROM "'+table+'" budget_row' for table in names]
+            row=c.execute('SELECT COALESCE(sum(bytes),0) AS bytes FROM ('+' UNION ALL '.join(parts)+') sizes').fetchone()
+            return int(row['bytes'])
+        total=0
+        for table in names:
+            total+=sum(len(json.dumps(dict(row),ensure_ascii=False,default=str,separators=(',',':')).encode()) for row in c.execute('SELECT * FROM "'+table+'"').fetchall())
         return total
 
     def storage_gate(self,c):

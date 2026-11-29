@@ -11,6 +11,7 @@ from decimal import Decimal
 import hashlib
 import json
 import queue
+import socket
 import ssl
 import threading
 import time
@@ -155,6 +156,18 @@ def stale_connection_error(exc):
     return False
 
 
+
+POOLED_PROBE_TIMEOUT = 1.0  # 池內連線若已死，必須在一秒內放棄，不可沿用 20 秒連線逾時。
+DISCARD_SOCKET_TIMEOUT = 0.2
+
+
+def set_socket_timeout(raw, seconds):
+    """調整 pg8000 底層 TCP 逾時；測試或非 pg8000 連線沒有 _usock 時略過。"""
+    usock = getattr(raw, '_usock', None)
+    if usock is not None:
+        usock.settimeout(seconds)
+
+
 class PostgresDatabase:
     backend = 'postgresql'
 
@@ -189,11 +202,32 @@ class PostgresDatabase:
         raise last
 
     def _discard(self, raw):
-        """關閉已失效連線；清理錯誤不得覆蓋原本的交易／連線錯誤。"""
+        """關閉已失效連線；先縮短 socket 逾時，避免對已休眠的 Neon 連線寫 Terminate 時卡住。"""
         if raw is None:
             return
         try:
+            set_socket_timeout(raw, DISCARD_SOCKET_TIMEOUT)
+        except Exception:
+            pass
+        try:
             raw.close()
+        except Exception:
+            usock = getattr(raw, '_usock', None)
+            if usock is not None:
+                try:
+                    usock.close()
+                except Exception:
+                    pass
+                try:
+                    raw._usock = None
+                    raw._sock = None
+                except Exception:
+                    pass
+
+    def _restore_query_timeout(self, raw):
+        timeout = getattr(self.settings, 'connect_timeout', 20) or 20
+        try:
+            set_socket_timeout(raw, max(float(timeout), 15.0))
         except Exception:
             pass
 
@@ -316,7 +350,14 @@ class PostgresDatabase:
                 if self._closed:
                     raise DomainError(503, 'database_unavailable', '資料服務已關閉。')
             try:
+                if from_pool:
+                    try:
+                        set_socket_timeout(raw, POOLED_PROBE_TIMEOUT)
+                    except Exception:
+                        pass
                 c = self._begin(raw, write, owner)
+                if from_pool:
+                    self._restore_query_timeout(raw)
             except Exception as exc:
                 if from_pool and stale_checkout_error(exc):
                     # Neon 休眠後池內連線已死：絕不可歸還，改開新連線再開始交易。
@@ -327,6 +368,7 @@ class PostgresDatabase:
                         if self._closed:
                             raise DomainError(503, 'database_unavailable', '資料服務已關閉。')
                     c = self._begin(raw, write, owner)
+                    self._restore_query_timeout(raw)
                 else:
                     raise
             yield c

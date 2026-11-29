@@ -65,7 +65,11 @@ async function api(path, options = {}) { // 統一送出 API、CSRF、JSON 與�
   delete options.googleExchangeOnce;
   let response; // 保存待讀取的伺服器回應
   try { response = await fetch('/api' + path, {...options, headers, credentials:'same-origin', cache:'no-store'}); } // 以同來源 Cookie 送出請求，停用 API 快取
-  catch { throw new Error('目前無法連線。請保留內容，連線恢復後再送出；尚未確認保存成功。'); } // 顯示失敗原因，讓使用者保留內容並重試
+  catch (error) {
+    // 逾時中止留給呼叫端分辨，避免把 Neon 冷啟動誤說成離線。
+    if (error && error.name === 'AbortError') throw error;
+    throw new Error('目前無法連線。請保留內容，連線恢復後再送出；尚未確認保存成功。');
+  } // 顯示失敗原因，讓使用者保留內容並重試
   const body = response.status === 204 ? null : await response.json(); // 無內容回應不解析 JSON，其他回應讀取本文
   if (!response.ok) {
     if(response.status===429){const seconds=Number(response.headers.get('Retry-After'));if(Number.isFinite(seconds)&&seconds>0&&body?.error)body.error.message+=` 約 ${Math.ceil(seconds/60)} 分鐘後再試。`;} // 依目前選項或狀態進入對應處理分支
@@ -316,7 +320,7 @@ function publicEntryView(mode='choose') {
 }
 async function retryPublicEntry() {
   const status=$('#entry-state');if(status){status.textContent='正在連線，請稍候…';status.setAttribute('aria-busy','true');}
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
   try {
     const response=await fetch('/ready',{credentials:'same-origin',cache:'no-store',signal:controller.signal});
     if(!response.ok)throw new Error('not_ready');
@@ -543,19 +547,30 @@ async function finishLogout(){
 let guestStartPending=null;
 function startGuest() {
   if(guestStartPending)return guestStartPending;
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  const timeoutMs=25000;
   guestStartPending=(async()=>{
-    try {
-      let timezone = 'Asia/Taipei';
-      try {timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || timezone;} catch {}
-      const me=await api('/auth/guest?'+new URLSearchParams({timezone}),{method:'POST',signal:controller.signal});
-      state.me=me;state.csrf=me.csrf_token;
-      if (me.status === 'guest' && !me.lumi_hatched) window.OnboardingMetrics?.start(me.owner_id, me.csrf_token);
-      return me;
-    } catch(error) {
-      if(error.name==='AbortError')throw new Error('服務回應逾時，尚未確認世界是否建立。請重試；若瀏覽器已收到Session，會恢復同一個世界。');
-      throw error;
-    } finally {clearTimeout(timer);}
+    let timezone = 'Asia/Taipei';
+    try {timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || timezone;} catch {}
+    const notice=document.getElementById('notice');
+    const showWait=()=>{if(notice)notice.innerHTML='<div class="callout" role="status">正在準備你的世界…</div>';};
+    const retryable=error=>error?.name==='AbortError' || error?.status===503 || (error && !error.status && /目前無法連線|尚未確認/.test(error.message||''));
+    const timedOut=()=>new Error('服務回應逾時，尚未確認世界是否建立。請重試；若瀏覽器已收到Session，會恢復同一個世界。');
+    let lastError;
+    for (let attempt=0; attempt<2; attempt++) {
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
+      try {
+        showWait();
+        const me=await api('/auth/guest?'+new URLSearchParams({timezone}),{method:'POST',signal:controller.signal});
+        state.me=me;state.csrf=me.csrf_token;
+        if (me.status === 'guest' && !me.lumi_hatched) window.OnboardingMetrics?.start(me.owner_id, me.csrf_token);
+        if(notice?.querySelector('[role="status"]')) notice.innerHTML='';
+        return me;
+      } catch(error) {
+        lastError=error?.name==='AbortError'?timedOut():error;
+        if(!retryable(error) || attempt===1) throw lastError;
+      } finally {clearTimeout(timer);}
+    }
+    throw lastError;
   })().finally(()=>{guestStartPending=null;});
   return guestStartPending;
 }

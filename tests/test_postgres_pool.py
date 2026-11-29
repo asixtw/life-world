@@ -170,3 +170,52 @@ def test_sql_conflict_keeps_healthy_connection_in_pool():
         assert _pool_raws(database) == [healthy]
     finally:
         database.close()
+
+
+def test_discard_shortens_socket_timeout_before_close():
+    database = PostgresDatabase(_settings())
+    raw = FakeRaw('dead')
+    raw._usock = raw
+    raw.timeout = 20
+    raw.fail_on_rollback = None
+
+    def settimeout(seconds):
+        raw.timeout = seconds
+
+    raw.settimeout = settimeout
+
+    def close():
+        raw.close_timeout = raw.timeout
+        raw.closed = True
+
+    raw.close = close
+    try:
+        database._discard(raw)
+        assert raw.closed is True
+        assert raw.close_timeout <= 0.2
+    finally:
+        database.close()
+
+
+def test_pooled_begin_uses_short_probe_timeout_then_restores():
+    database = PostgresDatabase(_settings(connect_timeout=20))
+    stale = FakeRaw('stale', fail_on_set=TimeoutError('timed out'))
+    stale._usock = stale
+    stale.timeout = 20
+    stale.timeouts = []
+    stale.settimeout = lambda seconds: stale.timeouts.append(seconds) or setattr(stale, 'timeout', seconds)
+    fresh = FakeRaw('fresh')
+    fresh._usock = fresh
+    fresh.timeouts = []
+    fresh.settimeout = lambda seconds: fresh.timeouts.append(seconds) or setattr(fresh, 'timeout', seconds)
+    database._available.put((stale, time.monotonic()))
+    database._open = lambda: fresh
+    try:
+        with database.connect() as connection:
+            assert connection.raw is fresh
+        assert stale.closed is True
+        assert stale.timeouts and stale.timeouts[0] <= 1.0
+        assert any(value >= 15 for value in fresh.timeouts)
+        assert _pool_raws(database) == [fresh]
+    finally:
+        database.close()

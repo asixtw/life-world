@@ -24,7 +24,7 @@ def test_duplicate_guest_clicks_share_one_request_and_can_retry():
         assert page.evaluate('state.me.owner_id')=='same-world'
         page.evaluate('''async () => {
           state.me=null;const original=window.setTimeout;
-          window.setTimeout=(fn,ms)=>original(fn,ms===8000?10:ms);
+          window.setTimeout=(fn,ms)=>original(fn,ms===25000?10:ms);
           window.api=(url,options)=>new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError'))));
           try {await startGuest();} catch(error) {window.timeoutMessage=error.message;}
           window.setTimeout=original;
