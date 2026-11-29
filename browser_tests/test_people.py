@@ -4,7 +4,7 @@ from uuid import uuid4  # 產生不依賴名稱的唯一識別碼
 import pytest  # 使用測試資源、參數化及例外斷言
 from playwright.sync_api import expect  # 以實際 Chromium 操作畫面並等待狀態斷言
 
-from test_journey import BASE, ARTIFACTS, page, onboarding  # 載入此模組需要的相依工具
+from test_journey import BASE, ARTIFACTS, page, onboarding, server_day  # 載入此模組需要的相依工具
 
 
 def seed(page):  # 建立隔離的虛構人物、目標、經歷與來源資料
@@ -23,7 +23,7 @@ def seed(page):  # 建立隔離的虛構人物、目標、經歷與來源資料
     receipts = []  # 保存「receipts」供後續驗證或回傳使用
     for i, kind in enumerate(['in_person','call']):  # 逐項處理測試資料與預期結果
         d = page.request.post(BASE + '/api/experiences/drafts', headers=headers, data={'raw_text':'林先生提到不太吃辣，並討論作品合作。',
-            'occurred_at':f'2026-01-0{i+1}T12:00:00+08:00','person_id':p['id'],'goal_id':goal['id'],'contributions':[]}).json()  # 透過實際測試用戶端操作 API 並保留回應
+            'occurred_at':server_day(page, i - 3) + 'T12:00:00+08:00','person_id':p['id'],'goal_id':goal['id'],'contributions':[]}).json()  # 透過實際測試用戶端操作 API 並保留回應
         r = page.request.post(BASE + '/api/drafts/' + d['id'] + '/confirm', headers=headers, data={
             'request_id':str(uuid4()),'expected_revision':d['revision'],'summary':'討論作品合作與午餐偏好。','person_id':p['id'],
             'contributions':[],'tasks':['整理合作提案'],'interaction_type':kind})  # 透過實際測試用戶端操作 API 並保留回應

@@ -1,6 +1,17 @@
 """僅本機UI授權回歸使用的明示替身，絕不送出外部模型請求。"""
 import json,time
 from app.ai_provider_base import ModelResult
+from app.ai_runtime import AIRuntime, AISettings
+
+
+def install_synthetic_ai(app):
+    """將授權 UI 接到本機替身，沿用正式授權與預留收據流程。"""
+    settings = AISettings(
+        provider='gemini', model='gemini-synthetic', approved=True,
+        max_total_budget_microusd=1_000_000, reservation_microusd=100,
+        max_budget_microusd=100_000, max_owner_daily_calls=500, max_global_calls=5000,
+    )
+    app.state.ai_runtime = AIRuntime(app.state.service, settings, provider=SyntheticProvider())
 
 class SyntheticProvider:
     live=False

@@ -1,17 +1,15 @@
 """真正本機UI→草稿→確認交易；不把API種入候選當成填寫流程，不呼叫外部AI。"""
-from test_journey import supplement_source
-from test_journey import set_occurred
 from pathlib import Path
 import pytest
 from playwright.sync_api import expect
-from test_journey import page,BASE
+from test_journey import BASE, page, server_day, set_occurred, supplement_source
 from test_integration_person_details import seed
 
 ART=Path(__file__).resolve().parents[1]/'docs/integration/2026-11-11/screenshots'
 
 
 def record(page):
-    page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('和小安一起閱讀，提到小明。');set_occurred(page,'2026-10-27T12:00')
+    page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('和小安一起閱讀，提到小明。');set_occurred(page,server_day(page, -1) + 'T12:00')
     page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option('');page.locator('[data-experience-next]').click()
 
 

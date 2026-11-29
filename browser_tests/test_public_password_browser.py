@@ -1,5 +1,5 @@
 """無IAP隔離公開模式的真實Chromium帳密流程；不連雲端、不控制Owner Chrome。"""
-import os,socket,subprocess,time,urllib.request
+import os,socket,subprocess,sys,time,urllib.request
 from pathlib import Path
 import pytest
 from playwright.sync_api import sync_playwright,expect
@@ -24,17 +24,21 @@ def factory():
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     env={k:v for k,v in os.environ.items() if not k.startswith(('LIFEWORLD_','K_SERVICE','K_REVISION'))}
     env.update(LIFEWORLD_DATA_DIR=str(directory/'data'),LIFEWORLD_AI_ENABLED='false',PYTHONPATH=str(directory)+os.pathsep+str(root))
-    log=(directory/'server.log').open('w');process=subprocess.Popen(['/private/tmp/lw-alpha-py312/bin/python','-m','uvicorn','public_server:factory','--factory','--host','127.0.0.1','--port',str(port)],cwd=root,env=env,stdout=log,stderr=log);url=f'http://127.0.0.1:{port}'
+    log=(directory/'server.log').open('w');process=subprocess.Popen([os.environ.get('LIFEWORLD_API_TEST_PYTHON', sys.executable),'-m','uvicorn','public_server:factory','--factory','--host','127.0.0.1','--port',str(port)],cwd=root,env=env,stdout=log,stderr=log);url=f'http://127.0.0.1:{port}'
     try:
         for _ in range(80):
             if process.poll() is not None:raise RuntimeError('isolated public server failed')
-            try:urllib.request.urlopen(url+'/health',timeout=.2);break
+            try:
+                with urllib.request.urlopen(url+'/health',timeout=.2):
+                    break
             except Exception:time.sleep(.1)
+        else:
+            pytest.fail('隔離測試伺服器未在期限內通過健康檢查')
         yield url
     finally:process.terminate();process.wait(timeout=10);log.close()
 
 
-def test_public_password_login_onboard_logout_and_revisit(public_base):
+def test_public_password_login_onboard_logout_and_revisit(public_base,tmp_path):
     with sync_playwright() as pw:
         browser=pw.chromium.launch();page=browser.new_page(locale='zh-TW');page.set_default_timeout(8000)
         page.goto(public_base);expect(page.get_by_role('link',name='我已經有帳號',exact=True)).to_be_visible()
@@ -52,4 +56,4 @@ def test_public_password_login_onboard_logout_and_revisit(public_base):
         page.get_by_role('button',name='帳號設定').click();page.get_by_role('button',name='登出',exact=True).click();expect(page.get_by_role('link',name='我已經有帳號',exact=True)).to_be_visible();assert page.request.get(public_base+'/api/state').status==401
         login();expect(page.locator('.home-lumi')).to_be_visible();page.reload();expect(page.locator('.home-lumi')).to_be_visible()
         after=page.request.get(public_base+'/api/state').json();assert after['goals'][0]['id']==before['goals'][0]['id']
-        page.screenshot(path='/private/tmp/GCP144_v55/PUBLIC_PASSWORD_WORLD.png',full_page=True);browser.close()
+        page.screenshot(path=tmp_path / 'public-password-world.png',full_page=True);browser.close()

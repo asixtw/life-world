@@ -1,10 +1,8 @@
 """實際本機API保存核對草稿；不是外部AI或Alpha驗收。"""
-from test_journey import supplement_source
-from test_journey import set_occurred
 import hashlib
 import pytest
 from playwright.sync_api import expect
-from test_journey import page,BASE
+from test_journey import BASE, page, server_day, set_occurred, supplement_source
 from test_integration_person_details import seed,ART
 
 
@@ -12,7 +10,7 @@ from test_integration_person_details import seed,ART
 def test_review_summary_tasks_survive_save_reload_and_confirm(page,width):
     page.set_viewport_size({'width':width,'height':950})
     _,headers=seed(page);raw='手動記錄原始經歷。'
-    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':'2026-10-27T00:00:00Z','contributions':[],'review':{'summary':'已保存的人工摘要','summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':['已保存任務']}})
+    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[],'review':{'summary':'已保存的人工摘要','summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':['已保存任務']}})
     assert r.ok,r.text();d=r.json()
     page.goto(BASE+'/#review/'+d['id']);page.reload()
     expect(page.locator('#summary')).to_have_value('已保存的人工摘要')
@@ -37,7 +35,7 @@ def test_review_summary_tasks_survive_save_reload_and_confirm(page,width):
 
 def test_review_save_failure_keeps_inputs_and_source_recheck_survives_reload(page):
     _,headers=seed(page);raw='舊原文。'
-    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':'2026-10-27T00:00:00Z','contributions':[],'review':{'summary':'人工保留摘要','summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':[]}});assert r.ok
+    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[],'review':{'summary':'人工保留摘要','summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':[]}});assert r.ok
     d=r.json()
     changed=page.request.put(BASE+'/api/drafts/'+d['id'],headers=headers,data={'raw_text':'新原文。','occurred_at':d['occurred_at'],'expected_revision':d['revision'],'contributions':[]});assert changed.ok
     page.goto(BASE+'/#review/'+d['id']);page.reload()
@@ -61,7 +59,7 @@ def test_review_save_failure_keeps_inputs_and_source_recheck_survives_reload(pag
 
 def test_saving_unreviewed_summary_does_not_silently_accept_missing_source_hash(page):
     _,headers=seed(page)
-    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':'原始內容。','occurred_at':'2026-10-27T00:00:00Z','contributions':[],'review':{'summary':'尚待核對摘要','tasks':[]}});assert r.ok
+    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':'原始內容。','occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[],'review':{'summary':'尚待核對摘要','tasks':[]}});assert r.ok
     d=r.json();assert d['review']['summary_needs_review']
     page.goto(BASE+'/#review/'+d['id']);page.reload()
     expect(page.locator('[data-summary-source-review]')).not_to_be_checked()
@@ -80,7 +78,7 @@ def test_two_person_review_candidates_are_checked_independently_before_confirm(p
     review={'summary':'人工摘要','summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':[],'person_candidates':[
         {'candidate_ref':'fact-a','target':{'person_id':person['id']},'expected_person_revision':person['revision'],'dimension':'interests','value':'登山','source_kind':'manual','evidence_type':'stated_by_person'},
         {'candidate_ref':'fact-b','target':{'client_ref':'new-b'},'dimension':'food','value':'清淡','source_kind':'manual','evidence_type':'observed_by_user'}]}
-    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':'2026-10-27T00:00:00Z','contributions':[],'story':{'participants':[{'person_id':person['id'],'interacted':True}],'pending_people':[{'client_ref':'new-b','name':'小明','relation':'mention','start':raw.index('小明')}]},'review':review});assert r.ok,r.text();d=r.json()
+    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[],'story':{'participants':[{'person_id':person['id'],'interacted':True}],'pending_people':[{'client_ref':'new-b','name':'小明','relation':'mention','start':raw.index('小明')}]},'review':review});assert r.ok,r.text();d=r.json()
     page.goto(BASE+'/#review/'+d['id']);page.reload()
     page.locator('[data-experience-preview="existing:'+person['id']+'"]').click()
     expect(page.locator('#experience-person-preview')).to_contain_text('登山')
@@ -118,7 +116,7 @@ def test_two_person_review_candidates_are_checked_independently_before_confirm(p
 
 def test_raw_candidate_recheck_and_missing_evidence_do_not_guess_or_write_early(page):
     person,headers=seed(page);raw='本人說喜歡閱讀。';digest=hashlib.sha256(raw.encode()).hexdigest()
-    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':'2026-10-27T00:00:00Z','contributions':[],'story':{'participants':[{'person_id':person['id'],'interacted':True}]},'review':{'summary':raw,'summary_source_sha256':digest,'tasks':[],'person_candidates':[{'candidate_ref':'needs-evidence','target':{'person_id':person['id']},'expected_person_revision':person['revision'],'dimension':'interests','value':'閱讀','source_kind':'raw','source_sha256':'0'*64,'quote':'喜歡閱讀'}]}});assert r.ok,r.text();d=r.json()
+    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[],'story':{'participants':[{'person_id':person['id'],'interacted':True}]},'review':{'summary':raw,'summary_source_sha256':digest,'tasks':[],'person_candidates':[{'candidate_ref':'needs-evidence','target':{'person_id':person['id']},'expected_person_revision':person['revision'],'dimension':'interests','value':'閱讀','source_kind':'raw','source_sha256':'0'*64,'quote':'喜歡閱讀'}]}});assert r.ok,r.text();d=r.json()
     page.goto(BASE+'/#review/'+d['id']);page.reload()
     card=page.locator('[data-experience-preview="existing:'+person['id']+'"]');card.click()
     evidence=page.locator('[data-candidate-evidence="needs-evidence"]')
@@ -141,10 +139,10 @@ def test_raw_candidate_recheck_and_missing_evidence_do_not_guess_or_write_early(
 @pytest.mark.parametrize('width',[320,390,1440])
 def test_existing_person_preview_shows_prior_facts_without_overwriting_them(page,width):
     page.set_viewport_size({'width':width,'height':950});person,headers=seed(page)
-    old=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':'先前本人告知喜歡閱讀。','occurred_at':'2026-10-27T00:00:00Z','contributions':[]}).json()
+    old=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':'先前本人告知喜歡閱讀。','occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[]}).json()
     r=page.request.post(BASE+'/api/drafts/'+old['id']+'/confirm',headers=headers,data={'request_id':'prior-fact','expected_revision':old['revision'],'summary':'先前喜歡閱讀','contributions':[],'tasks':[],'story_reviewed':True,'story':{'participants':[{'person_id':person['id'],'interacted':True}]},'targeted_person_updates':[{'target':{'person_id':person['id']},'expected_person_revision':person['revision'],'dimension':'interests','value':'閱讀','evidence_type':'stated_by_person','selected':True,'source_kind':'manual','source_revision':old['revision']}]});assert r.ok,r.text()
     prior=page.request.get(BASE+'/api/people/'+person['id']+'/overview').json();raw='這次本人說也喜歡登山。'
-    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':'2026-10-27T00:00:00Z','contributions':[],'story':{'participants':[{'person_id':person['id'],'interacted':True}]},'review':{'summary':raw,'summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':[],'person_candidates':[{'candidate_ref':'new-interest','target':{'person_id':person['id']},'expected_person_revision':prior['person']['revision'],'dimension':'interests','value':'登山','source_kind':'manual','evidence_type':'stated_by_person'}]}});assert r.ok,r.text();d=r.json()
+    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[],'story':{'participants':[{'person_id':person['id'],'interacted':True}]},'review':{'summary':raw,'summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':[],'person_candidates':[{'candidate_ref':'new-interest','target':{'person_id':person['id']},'expected_person_revision':prior['person']['revision'],'dimension':'interests','value':'登山','source_kind':'manual','evidence_type':'stated_by_person'}]}});assert r.ok,r.text();d=r.json()
     page.goto(BASE+'/#review/'+d['id']);page.reload();page.locator('[data-experience-preview="existing:'+person['id']+'"]').click()
     expect(page.locator('[data-prior-facts]')).to_contain_text('閱讀')
     expect(page.locator('[data-person-candidate-review]')).to_contain_text('本次新增：登山')
@@ -156,7 +154,7 @@ def test_existing_person_preview_shows_prior_facts_without_overwriting_them(page
 
 def test_candidate_person_version_conflict_keeps_review_and_does_not_write(page):
     person,headers=seed(page);raw='手動補充。'
-    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':'2026-10-27T00:00:00Z','contributions':[],'story':{'participants':[{'person_id':person['id'],'interacted':True}]},'review':{'summary':raw,'summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':[],'person_candidates':[{'candidate_ref':'stale-version','target':{'person_id':person['id']},'expected_person_revision':person['revision']+1,'dimension':'habits','value':'先傳訊息','source_kind':'manual','evidence_type':'stated_by_person'}]}});assert r.ok,r.text();d=r.json()
+    r=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[],'story':{'participants':[{'person_id':person['id'],'interacted':True}]},'review':{'summary':raw,'summary_source_sha256':hashlib.sha256(raw.encode()).hexdigest(),'tasks':[],'person_candidates':[{'candidate_ref':'stale-version','target':{'person_id':person['id']},'expected_person_revision':person['revision']+1,'dimension':'habits','value':'先傳訊息','source_kind':'manual','evidence_type':'stated_by_person'}]}});assert r.ok,r.text();d=r.json()
     page.goto(BASE+'/#review/'+d['id']);page.reload();page.locator('[data-experience-preview="existing:'+person['id']+'"]').click()
     expect(page.locator('[data-prior-facts]')).to_contain_text('資訊不會自動套用到新版')
     page.locator('[data-candidate-select="stale-version"]').check();page.get_by_role('button',name='完成檢視',exact=True).click()
@@ -173,7 +171,7 @@ def test_candidate_person_version_conflict_keeps_review_and_does_not_write(page)
 def test_step3_manual_supplement_to_review_confirm_without_seeded_candidates(page,width):
     page.set_viewport_size({'width':width,'height':950});person,headers=seed(page)
     page.goto(BASE+'/#record');page.reload()
-    page.locator('#raw-text').fill('和小安閱讀，提到小明。');set_occurred(page,'2026-10-27T12:00')
+    page.locator('#raw-text').fill('和小安閱讀，提到小明。');set_occurred(page,server_day(page, -1) + 'T12:00')
     page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option('');page.locator('[data-experience-next]').click()
     page.locator('#include-story').check();page.get_by_role('button',name='選擇既有人物',exact=True).click();page.locator('[data-workflow-pick="'+person['id']+'"]').click();page.locator('[data-workflow-person]').first.locator('[data-workflow-role]').select_option('participant')
     card=page.locator('[data-supplement-person="existing:'+person['id']+'"]')
@@ -204,7 +202,7 @@ def test_step3_manual_supplement_to_review_confirm_without_seeded_candidates(pag
 
 def test_step3_unadded_input_is_protected_and_local_draft_restores_both_stages(page):
     person,headers=seed(page);page.goto(BASE+'/#record');page.reload()
-    page.locator('#raw-text').fill('沒有AI的手動記錄。');set_occurred(page,'2026-10-27T12:00');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option('');page.locator('[data-experience-next]').click()
+    page.locator('#raw-text').fill('沒有AI的手動記錄。');set_occurred(page,server_day(page, -1) + 'T12:00');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option('');page.locator('[data-experience-next]').click()
     page.locator('#include-story').check();page.get_by_role('button',name='選擇既有人物',exact=True).click();page.locator('[data-workflow-pick="'+person['id']+'"]').click();page.locator('[data-workflow-person]').first.locator('[data-workflow-role]').select_option('participant')
     row=page.locator('[data-supplement-person="existing:'+person['id']+'"]');row.locator('summary').first.click();supplement_source(row);row.locator('[data-supplement-input=source_kind]').select_option('manual');row.locator('[data-supplement-input=dimension]').select_option('skills');row.locator('[data-supplement-input=value]').fill('繪圖')
     page.locator('[data-experience-review]').click();expect(page.locator('#notice')).to_contain_text('尚未加入資訊')
@@ -230,7 +228,7 @@ def test_step3_unadded_input_is_protected_and_local_draft_restores_both_stages(p
 
 def test_step3_compact_picker_has_explicit_role_and_keeps_plain_diary_path(page):
     person,headers=seed(page);page.goto(BASE+'/#record');page.reload()
-    page.locator('#raw-text').fill('今天寫了一段日記。');set_occurred(page,'2026-10-27T12:00');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option('');page.locator('[data-experience-next]').click()
+    page.locator('#raw-text').fill('今天寫了一段日記。');set_occurred(page,server_day(page, -1) + 'T12:00');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option('');page.locator('[data-experience-next]').click()
     expect(page.locator('[data-workflow-picker]')).to_be_hidden()
     page.locator('#include-story').check();page.get_by_role('button',name='選擇既有人物',exact=True).click()
     page.locator('[data-workflow-pick="'+person['id']+'"]').click()

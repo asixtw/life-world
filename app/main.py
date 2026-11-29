@@ -23,6 +23,7 @@ from .security import require_registered
 from .errors import DomainError, require  # 共用領域錯誤與條件檢查
 from . import relation_sources
 from . import schemas  # 載入此模組需要的相依工具
+from .onboarding_metrics import OnboardingEvent, OnboardingMetrics
 from .service import LifeWorld  # 載入負責原子交易的領域服務
 from . import media
 from .auth_rate_limit import AuthRateLimiter, AlphaDatabase, AlphaBodyLimit, protection_unavailable
@@ -335,6 +336,19 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
     def me(request: Request):  # 回傳目前登入身分與 CSRF 代碼
         user, csrf = service.session(request.cookies.get('lw_session'))  # 核對登入期限，寫入操作另檢查 CSRF
         return service.public_user(user, csrf)  # 回傳回傳目前登入身分與 CSRF 代碼的結果
+
+    onboarding_metrics = OnboardingMetrics(data_dir)
+
+    @app.post('/api/onboarding/events', status_code=204, tags=['Onboarding'])
+    def onboarding_event(request: Request, data: OnboardingEvent):
+        owner = None if data.event == 'landing' else current(request, True)['id']
+        onboarding_metrics.record(data, service.now(), owner)
+        return Response(status_code=204)
+
+    @app.get('/api/onboarding/summary', tags=['Onboarding'])
+    def onboarding_summary(request: Request):
+        current(request)
+        return onboarding_metrics.summary()
 
     @app.put('/api/profile', tags=['Identity'])  # 註冊此 HTTP 路由、例外處理器或中介層
     def profile(request: Request, data: schemas.Profile):  # 保存個人介紹與時區

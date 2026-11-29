@@ -141,3 +141,28 @@ def test_first_goal_home_hatch_and_three_tabs(page, width, reduced):
     updated = page.request.get(BASE+'/api/auth/me').json()
     assert (updated['owner_id'], updated['name'], updated['bio']) == (
         me['owner_id'], '合成小光', '合成自我介紹')
+
+
+def test_weekly_example_schedules_only_monday_wednesday_friday(page):
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.emulate_media(reduced_motion='reduce')
+    page.goto(BASE)
+    for label in ('開始我的目標', '每週運動 3 次', '下一步', '30 天', '就這樣開始'):
+        page.get_by_role('button', name=label, exact=True).click()
+    expect(page).to_have_url(re.compile(r'#world$'))
+    goal = page.request.get(BASE+'/api/state').json()['goals'][0]
+    start = date.fromisoformat(goal['start_date'])
+    expected = [(start+timedelta(days=i)).isoformat()
+                for i in range(31) if (start+timedelta(days=i)).weekday() in (0, 2, 4)]
+    for habit in goal['actions']:
+        assert habit['weekdays'] == [0, 2, 4]
+        assert habit['cycle'] == 'week'
+        assert habit['dates'] == expected
+    expect(page.get_by_role('heading', name='本週任務', exact=True)).to_have_count(0)
+
+    page.locator('#nav').get_by_role('link', name='目標', exact=True).click()
+    page.get_by_role('link', name='查看目標 →', exact=True).click()
+    week_end = start + timedelta(days=6-start.weekday())
+    scheduled = 3 * sum(day <= week_end.isoformat() for day in expected)
+    weekly = page.get_by_role('region', name='本週任務')
+    expect(weekly).to_contain_text(f'已確認 0／安排 {scheduled} 次')

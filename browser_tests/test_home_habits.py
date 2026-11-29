@@ -26,6 +26,7 @@ def test_home_rows_and_context(page,width,tmp_path):
 
 def test_home_error_keeps_lumi_and_retry(page):
     seed(page,False)
+    page.goto('about:blank')  # 由新文件驗證啟動讀取失敗。
     page.route('**/api/state',lambda r:r.abort())
     page.goto(BASE+'/#world')
     expect(page.get_by_text('暫時無法讀取最新資料，請重試。')).to_be_visible()

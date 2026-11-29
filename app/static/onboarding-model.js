@@ -12,7 +12,14 @@ const OnboardingModel = (() => {
   function habitTitles(title, example) {
     return [...(examples.get(example) ?? [`花 10 分鐘做 ${title}`, '記下今天的進度', '為明天準備一件事'])];
   }
-  return {examples: [...examples.keys()], habitTitles};
+  function habitSchedule(example, days) {
+    if (example !== '每週運動 3 次') return {cycle:'month', weekdays:[0,1,2,3,4,5,6], dates:[...days]};
+    const weekdays = [0,2,4];
+    // 日期以 UTC 的純日曆日轉換，星期一為 0，和 API 一致。
+    return {cycle:'week', weekdays, dates:days.filter(day =>
+      weekdays.includes((new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7))};
+  }
+  return {examples: [...examples.keys()], habitTitles, habitSchedule};
 })();
 
 if (typeof module === 'object') module.exports = OnboardingModel;

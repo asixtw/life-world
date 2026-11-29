@@ -57,6 +57,7 @@ function showError(error) { // 在頁面與對話框顯示可閱讀的錯誤
 } // 結束目前回呼、區塊或模組定義
 async function api(path, options = {}) { // 統一送出 API、CSRF、JSON 與連線失敗處理
   if(state.googleUncertain && options.method && !['GET','HEAD'].includes(options.method) && path!=='/auth/external/status' && !(path==='/auth/external/exchange' && options.googleExchangeOnce))throw new Error('登入交換結果尚未核對，請先核對登入結果；原表單會保留。');
+  const owner = state.me?.owner_id;
   const headers = {'X-CSRF-Token':state.csrf, ...options.headers}; // 為寫入請求帶上目前工作階段的 CSRF 代碼
   if (options.body && !(options.body instanceof FormData)) { // 依目前選項或狀態進入對應處理分支
     headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(options.body); // 序列化提交內容供 API 或請求指紋使用
@@ -79,18 +80,26 @@ async function api(path, options = {}) { // 統一送出 API、CSRF、JSON 與�
   } // 結束目前回呼、區塊或模組定義
   // 只有已成功的回應才觸發音效，重送以回執去重；素材／播放失敗不影響交易。
   window.WorldAudio?.feedback(path,options.method,body,state.me?.owner_id);
+  if (options.method === 'POST' && /^\/drafts\/[^/]+\/confirm$/.test(path) && owner && state.me?.owner_id === owner) {
+    window.OnboardingMetrics?.firstConfirmed(owner, headers['X-CSRF-Token']);
+  }
   return body; // 回傳此步驟組合完成的結果
 } // 結束目前回呼、區塊或模組定義
-async function refresh() {
+async function refresh({allowWorldReadError=false}={}) {
   if(!state.capabilities)state.capabilities=await api('/capabilities');
   // 同時保留Alpha入口能力與Dashboard跨帳號快照隔離，避免合併遺失任一安全規則。
   const previousOwner=state.me?.owner_id;
   state.me=await api('/auth/me');
   if(previousOwner!==state.me.owner_id){state.world=null;DashboardUI.clear();}
   state.csrf=state.me.csrf_token;
-  state.world=state.me.lumi_hatched?await api('/state'):null;
-  state.worldReadError=false;
-
+  try {
+    state.world=state.me.lumi_hatched?await api('/state'):null;
+    state.worldReadError=false;
+  } catch (error) {
+    // 啟動時已確認身分且正在開啟今天頁，世界快照讀取失敗仍可顯示 Lumi 與重試。
+    if(!allowWorldReadError || !state.me?.lumi_hatched || [401,403].includes(error.status))throw error;
+    state.worldReadError=true;
+  }
 } // 結束目前回呼、區塊或模組定義
 function requestId(scope, body) { // 相同內容沿用提交代碼，避免重送造成重複入帳
   const fingerprint = JSON.stringify(body); // 序列化提交內容供 API 或請求指紋使用
@@ -217,7 +226,7 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   ScheduleUI.leave();
   MediaUI.leave(); // 切頁前保存裝置草稿並停止麥克風，取消舊辨識回應。
   let route = location.hash.slice(1) || 'world'; // 取得目前 hash 指定的目的頁面
-  if(!options.localGoalEdit && state.me && /^(world|goals|goal-new|goal\/)/.test(route)) {try{await refresh();}catch(error){if(route==='world'&&state.me&&![401,403].includes(error.status)){state.worldReadError=true;}else if(!(route==='goals'||route.startsWith('goal/'))||!state.me||!state.world||[401,403].includes(error.status))throw error;}if(sequence!==renderSequence)return;} // 跨日與另一視窗更新後，重新核對目標狀態。
+  if(!options.localGoalEdit && !(options.initialWorldReadFailed && route==='world') && state.me && /^(world|goals|goal-new|goal\/)/.test(route)) {try{await refresh();}catch(error){if(route==='world'&&state.me&&![401,403].includes(error.status)){state.worldReadError=true;}else if(!(route==='goals'||route.startsWith('goal/'))||!state.me||!state.world||[401,403].includes(error.status))throw error;}if(sequence!==renderSequence)return;} // 跨日與另一視窗更新後，重新核對目標狀態。
   let params = new URLSearchParams(route.split('?')[1] || ''); // 解析目前路由的查詢參數
   if (route.startsWith('history?') && params.get('person')) { // 依目前選項或狀態進入對應處理分支
     route = 'person/' + params.get('person') + '?tab=history'; history.replaceState(null, '', '#' + route); // 執行「依路由載入頁面，以序號防止舊回應覆蓋新畫面」的目前處理步驟
@@ -272,6 +281,7 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   if ((path === 'record' || path.startsWith('review/')) && state.returnTo) html=link(state.returnTo,'返回人物頁','text-button')+html; // 依目前選項或狀態進入對應處理分支
   if (sequence === renderSequence) {
     $('#app').innerHTML = html;
+    if (path === 'welcome' && !state.capabilities?.public_gate_closed) window.OnboardingMetrics?.landing();
     if (path.startsWith('start/')) $('#app h1')?.focus();
     BirthUI.mount(state.me?.owner_id); // 只為孵化頁綁定互動，不改寫伺服器的目標狀態。
     if(state.guestSaveNoticePending){guestSaveNotice();state.guestSaveNoticePending=false;}
@@ -539,7 +549,9 @@ function startGuest() {
       let timezone = 'Asia/Taipei';
       try {timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || timezone;} catch {}
       const me=await api('/auth/guest?'+new URLSearchParams({timezone}),{method:'POST',signal:controller.signal});
-      state.me=me;state.csrf=me.csrf_token;return me;
+      state.me=me;state.csrf=me.csrf_token;
+      if (me.status === 'guest' && !me.lumi_hatched) window.OnboardingMetrics?.start(me.owner_id, me.csrf_token);
+      return me;
     } catch(error) {
       if(error.name==='AbortError')throw new Error('服務回應逾時，尚未確認世界是否建立。請重試；若瀏覽器已收到Session，會恢復同一個世界。');
       throw error;
@@ -696,11 +708,11 @@ window.addEventListener('beforeunload', event => {if (state.dirty) {event.preven
 window.addEventListener('offline', () => {$('#notice').innerHTML = '<div class="callout error-message">目前離線；尚未送出的內容沒有保存成功。請保留此頁，連線後再試。</div>';}); // 監聽離線狀態並提示保留輸入
 async function start() { // 讀取既有身分後啟動畫面
   try {
-    try {await refresh();} // 重新讀取伺服器確認的資料，再更新畫面
+    try {await refresh({allowWorldReadError:!location.hash || location.hash==='#world'});}
     catch (error) {if (error.status !== 401) throw error;} // 讀取失敗不能當成已確認的未登入身分。
     await GuestLocalCleanup.retry();
     await DraftsUI.retryLocalCleanup();
-    await render(); // 執行「讀取既有身分後啟動畫面」的目前處理步驟
+    await render({initialWorldReadFailed:state.worldReadError});
   } finally {
     document.body.classList.remove('app-booting');
     $('#app').setAttribute('aria-busy','false');

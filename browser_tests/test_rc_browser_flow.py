@@ -1,9 +1,8 @@
 """單一RC的完整瀏覽器閉環；必須搭配明示AI Fixture隔離服務，非真實OAuth/AI。"""
-from test_journey import set_occurred
 from uuid import uuid4
 import pytest
 from playwright.sync_api import expect
-from test_journey import page,onboarding,BASE
+from test_journey import BASE, fill_followups, onboarding, page, server_time, set_occurred
 
 @pytest.mark.parametrize('width',[390,1440])
 def test_rc_goal_ai_review_progress_reward_reload(page,width):
@@ -14,28 +13,37 @@ def test_rc_goal_ai_review_progress_reward_reload(page,width):
     goal=page.request.get(BASE+'/api/state').json()['goals'][0]
     page.get_by_role('link',name='記錄其他進度',exact=True).click()
     page.locator('#raw-text').fill('合成測試：今天閱讀15分鐘，整理一個重點。')
-    set_occurred(page,'2026-10-27T10:00')
+    set_occurred(page, server_time(page))
+    page.locator('[data-experience-next]').click()
     page.locator('#goal-id').select_option(goal['id'])
     page.locator('#quantity-'+goal['actions'][0]['id']).fill('0.5')
-    page.get_by_role('button',name='保存草稿並進入核對').click()
+    page.locator('[data-experience-next]').click()
+    page.locator('[data-experience-review]').click()
     expect(page.locator('#review-form')).to_be_visible()
-    expect(page.get_by_role('button',name='使用 AI 整理本篇原文')).to_have_count(0)
+    page.locator('[data-review-ai-controls] > summary').click()
+    ai = page.locator('[name=draft_ai_mode][value=ai]')
+    expect(ai).to_be_disabled()
     # 測試帳號僅此隔離服務；登入方式不冒充Google真實登入。
     claimed=page.evaluate("async name=>api('/auth/claim',{method:'POST',body:{username:name,password:'rc-synthetic-password-only'}})",'rc_'+uuid4().hex[:12])
     assert claimed['status']=='registered'
     page.reload()
-    expect(page.get_by_role('button',name='使用 AI 整理本篇原文')).to_be_visible()
+    page.locator('[data-review-ai-controls] > summary').click()
+    expect(ai).to_be_enabled()
+    ai.check()
+    expect(page.locator('#draft-ai-consent-dialog')).to_contain_text('測試替身')
     with page.expect_response(lambda r:'/suggest' in r.url and r.request.method=='POST') as candidate:
-        page.get_by_role('button',name='使用 AI 整理本篇原文').click()
+        page.get_by_role('button',name='同意並整理',exact=True).click()
     assert candidate.value.status==200
-    assert '測試替身' in candidate.value.json()['notice']
+    candidate_data = candidate.value.json()
+    assert '測試替身' in candidate_data['notice']
+    assert candidate_data['summary'] == '合成AI整理候選'
     state=page.request.get(BASE+'/api/state').json()
     assert state['experiences']==[] and state['rewards']['total']==0
     assert state['goals'][0]['actions'][0]['progress']=='0'
     page.get_by_role('button',name='套用摘要與任務草稿').click()
-    expect(page.locator('#summary')).to_have_value('合成Fixture：今天閱讀15分鐘，整理一個重點。')
+    expect(page.locator('#summary')).to_have_value(candidate_data['summary'])
     page.locator('#summary').fill('由測試者人工修改並確認的閱讀摘要。')
-    page.locator('#followups').fill('明天再閱讀15分鐘')
+    fill_followups(page, '明天再閱讀15分鐘')
     assert page.request.get(BASE+'/api/state').json()['rewards']['total']==0
     with page.expect_response(lambda r:r.url.endswith('/confirm') and r.request.method=='POST') as confirmation:
         page.get_by_role('button',name='我已核對，確認保存',exact=True).click()

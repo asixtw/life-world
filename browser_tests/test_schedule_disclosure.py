@@ -3,7 +3,7 @@ from datetime import date,timedelta
 from pathlib import Path
 import pytest
 from playwright.sync_api import expect
-from test_journey import BASE,page
+from test_journey import BASE,page,world_snapshot
 from test_dashboard import seed
 from test_flow_wireframe import wireframe_url
 
@@ -14,7 +14,7 @@ def test_month_view_read_only_record_and_restore(page,width,tmp_path):
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     goal,headers,today=seed(page,False)
     expect(page.get_by_role('region',name='目標儀表板')).to_be_visible()
-    before=page.request.get(BASE+'/api/state').json()
+    before=world_snapshot(page)
     box=page.locator('.habit-schedule').first
     box.locator('summary').click()
     expect(box.locator('.hs-grid')).to_be_visible()
@@ -23,13 +23,14 @@ def test_month_view_read_only_record_and_restore(page,width,tmp_path):
     box.locator('[data-date="'+today+'"]').click()
     expect(box.get_by_text('已安排；原訂預期量：1 次',exact=True)).to_be_visible()
     expect(box.get_by_text('當日已確認投入：暫無逐日統計。')).to_be_visible()
-    assert page.request.get(BASE+'/api/state').json()==before
+    assert world_snapshot(page)==before
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.evaluate("document.documentElement.style.fontSize='200%'")
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.evaluate("document.documentElement.style.fontSize=''")
     page.screenshot(path=str(tmp_path/('schedule-'+str(width)+'.png')),full_page=True)
     box.get_by_role('button',name='記錄這次投入',exact=True).click()
+    page.locator('[data-moment-time] > summary').click()
     expect(page.locator('#calendar-date')).to_have_value(today)
     expect(page.locator('#calendar-time')).to_have_value('')
     assert page.locator('[name^="quantity-"]').evaluate_all('(nodes)=>nodes.every(n=>n.value==="")')
@@ -120,17 +121,20 @@ def test_calendar_record_uses_goal_timezone_and_requires_actual_time(page):
     expect(box.locator('.hs-grid')).to_be_visible()
     box.locator('[data-date="'+today+'"]').click()
     box.get_by_role('button',name='記錄這次投入').click()
+    page.locator('[data-moment-time] > summary').click()
     expect(page.locator('#calendar-date')).to_have_value(today)
     expect(page.locator('#calendar-time')).to_have_value('')
     page.locator('#raw-text').fill('這是從月曆帶入的真實記錄測試。')
-    page.get_by_role('button',name='先存草稿',exact=True).click()
+    save=page.get_by_role('button',name='保存草稿並離開',exact=True)
+    save.click()
+    assert page.locator('#calendar-time').evaluate('(input) => input.validity.valueMissing')
     assert page.request.get(BASE+'/api/state').json()['drafts']==[]
-    page.locator('#calendar-time').fill('00:01')
-    page.get_by_role('button',name='先存草稿',exact=True).click()
+    page.locator('#calendar-time').fill('00:00')
+    save.click()
     expect(page.get_by_role('heading',name='收藏每一段真實。',exact=True)).to_be_visible()
     state=page.request.get(BASE+'/api/state').json()
     assert len(state['drafts'])==1 and state['experiences']==[]
-    assert state['drafts'][0]['occurred_at']==datetime.fromisoformat(today+'T00:01:00+08:00').astimezone(timezone.utc).isoformat()
+    assert state['drafts'][0]['occurred_at']==datetime.fromisoformat(today+'T00:00:00+08:00').astimezone(timezone.utc).isoformat()
     assert state['drafts'][0]['contributions']==[]
     assert state['rewards']['total']==0
 
@@ -145,7 +149,7 @@ def test_long_schedule_month_switch_does_not_grow_dom_or_history(page):
     assert result.ok,result.text()
     page.reload();box=page.locator('.habit-schedule').first;box.locator('summary').click()
     expect(box.locator('.hs-grid')).to_be_visible()
-    before=page.request.get(BASE+'/api/state').json()
+    before=world_snapshot(page)
     history_length=page.evaluate('history.length')
     for _ in range(6):
         month=box.locator('.hs-month b').inner_text()
@@ -155,4 +159,4 @@ def test_long_schedule_month_switch_does_not_grow_dom_or_history(page):
         assert box.locator('.hs-grid button').count()<=31
         assert len(box.inner_text())<2000
     assert page.evaluate('history.length')==history_length
-    assert page.request.get(BASE+'/api/state').json()==before
+    assert world_snapshot(page)==before

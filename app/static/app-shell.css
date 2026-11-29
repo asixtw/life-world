@@ -43,7 +43,10 @@ footer{width:100%}
   :root{--shell-nav:72px;--shell-nav-space:calc(var(--shell-nav) + env(safe-area-inset-bottom,0px))}
   body.before-world,body.experience-focus,body.app-booting{--shell-nav-space:0px}
   .sidebar{height:calc(var(--shell-nav) + env(safe-area-inset-bottom,0px));padding:0 max(6px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) max(6px,env(safe-area-inset-left,0px))}
-  #nav{height:var(--shell-nav)}
+  #nav{height:var(--shell-nav);align-items:center;gap:4px}
+  #nav .nav-link{flex:1;width:100%;min-width:0;min-height:60px;margin:0;padding:6px 12px;gap:2px;border-radius:999px;font-size:14px;font-weight:600;line-height:1.2}
+  #nav .nav-icon{font-size:24px;line-height:1}
+  #nav .nav-link.active{background:#e0ebdf}
   #app.content{padding-left:max(14px,env(safe-area-inset-left,0px));padding-right:max(14px,env(safe-area-inset-right,0px))}
   footer{padding-bottom:calc(24px + var(--shell-nav-space))}
 }

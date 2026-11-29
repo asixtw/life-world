@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const {examples, habitTitles} = require('../app/static/onboarding-model.js');
+const {examples, habitTitles, habitSchedule} = require('../app/static/onboarding-model.js');
 
 // 直接載入目標與首次設定共用的日曆運算。
 const source = fs.readFileSync(path.join(__dirname, '../app/static/goals.js'), 'utf8');
@@ -82,4 +82,49 @@ test('紀錄頁僅對目前帳號的待清理草稿顯示重試，清完後移�
   assert.deepEqual(cleared, [['current-owner', 'current-draft']]);
   assert.equal(target.removed, true);
   assert.doesNotMatch(view(), retry);
+});
+
+
+test('每週運動只安排期間內的週一、三、五，其他範例維持每天', () => {
+  const days = Array.from(dates.allDays('2026-10-29', '2026-11-04'));
+  assert.deepEqual(habitSchedule('每週運動 3 次', days), {
+    cycle:'week', weekdays:[0,2,4], dates:['2026-10-30','2026-11-02','2026-11-04'],
+  });
+  assert.deepEqual(habitSchedule('多益 800', days), {
+    cycle:'month', weekdays:[0,1,2,3,4,5,6], dates:days,
+  });
+});
+
+test('埋點跨重新載入保留落地時間，忽略其他 owner 和重複確認', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../app/static/onboarding-metrics.js'), 'utf8');
+  const calls = [];
+  let saved;
+  let now = 1000;
+  function load() {
+    return vm.runInNewContext(source + '\nwindow.OnboardingMetrics', {
+      window:{},
+      Date:{now:()=>now}, AbortSignal, crypto:{randomUUID:()=> 'session'},
+      sessionStorage:{getItem:()=>saved ?? null, setItem:(_key,value)=>{saved=value;}},
+      fetch:async (_url, options) => {
+        calls.push(JSON.parse(options.body));
+        if (calls.length === 1) throw new Error('offline');
+        return {ok:true};
+      },
+    });
+  }
+  const initial = load();
+  initial.landing();
+  initial.start('owner', 'csrf');
+  await new Promise(setImmediate);
+  const restored = load();
+  restored.firstConfirmed('different-owner', 'csrf');
+  now = 31000;
+  restored.firstConfirmed('owner', 'csrf');
+  restored.firstConfirmed('owner', 'csrf');
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, [
+    {event:'landing', session_id:'session'},
+    {event:'start', session_id:'session'},
+    {event:'first_confirmed', session_id:'session', elapsed_ms:30000},
+  ]);
 });

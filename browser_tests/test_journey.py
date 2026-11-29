@@ -1,8 +1,9 @@
 """Actual Chromium journeys; run explicitly against an isolated local server."""  # 說明此模組的責任與實作邊界
-from datetime import date, timedelta  # 依伺服器日期設定未來期限。
+from datetime import date, datetime, timedelta, timezone  # 依伺服器日期設定未來期限。
 import base64  # 解碼虛構的測試圖片
 import os  # 讀取資料目錄或測試網址等環境設定
 from pathlib import Path  # 以跨平台方式組合檔案路徑
+from zoneinfo import ZoneInfo
 from uuid import uuid4  # 產生不依賴名稱的唯一識別碼
 
 import pytest  # 使用測試資源、參數化及例外斷言
@@ -11,6 +12,29 @@ from playwright.sync_api import sync_playwright, expect  # 以實際 Chromium �
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNkaGBgYGBgYmBgYGBgAAAGKgCE5tEtPAAAAABJRU5ErkJggg==')  # 準備供上傳驗收使用的有效虛構圖片
 BASE = os.environ.get('LIFEWORLD_TEST_URL', 'http://127.0.0.1:8001')  # 透過實際測試用戶端操作 API 並保留回應
 ARTIFACTS = Path(__file__).resolve().parent.parent / 'docs' / 'artifacts' / 'goals' / 'regression'  # 準備手機與桌面驗收截圖的輸出目錄
+
+
+def server_identity(page, base=BASE):
+    response = page.request.get(base + '/api/auth/me')
+    assert response.ok, response.text()
+    return response.json()
+
+
+def server_day(page, offset=0, *, base=BASE):
+    """測試日期跟隨服務端帳號時區及測試時鐘。"""
+    return (date.fromisoformat(server_identity(page, base)['today']) + timedelta(days=offset)).isoformat()
+
+
+def server_time(page, *, utc=False, base=BASE):
+    """同日案例使用伺服器當下，午夜之前也不會填入未來時間。"""
+    return identity_time(server_identity(page, base), utc=utc)
+
+
+def identity_time(me, *, utc=False):
+    instant = datetime.fromisoformat(me['server_now'])
+    if utc:
+        return instant.astimezone(timezone.utc).isoformat()
+    return instant.astimezone(ZoneInfo(me['timezone'])).strftime('%Y-%m-%dT%H:%M')
 
 
 @pytest.fixture  # 註冊可由 pytest 注入並清理的測試資源
@@ -68,6 +92,24 @@ def new_record(page):  # 經由紀錄主分頁進入新經歷表單
     page.get_by_role('link', name='新的經歷').click()  # 依使用者動線點擊畫面入口
 
 
+def world_snapshot(page, *, base=BASE):
+    """唯讀比對保留完整世界狀態，排除每次回應即時產生的時鐘值。"""
+    response = page.request.get(base + '/api/state')
+    assert response.ok, response.text()
+    world = response.json()
+    del world['user']['server_now']
+    return world
+
+
+def fill_followups(page, text):
+    """先展開核對頁的選填任務，再模擬使用者輸入。"""
+    panel = page.locator('[data-review-tasks]')
+    expect(panel).to_be_visible()
+    if panel.get_attribute('open') is None:
+        panel.locator('summary').click()
+    panel.locator('#followups').fill(text)
+
+
 def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contribution(page):  # 驗證：真實瀏覽器完成升級旅程並保留所選目標與貢獻
     errors = []  # 準備瀏覽器執行期間捕獲的 JavaScript 錯誤
     page.on('pageerror', lambda error: errors.append(str(error)))  # 將目前資料加入結果清單
@@ -86,31 +128,38 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     goal = next(g for g in goals if g['title'] == '第二個作品')  # 準備目前選定的目標資料
     action_id = goal['actions'][0]['id']  # 保存「action_id」供後續驗證或回傳使用
     new_record(page)  # 經由紀錄主分頁進入新經歷表單
-    page.locator('#goal-id').select_option(goal['id'])  # 選擇此案例需要的表單選項
-    page.locator('#raw-text').fill('這一份原文，需要在升級帳號後完整保留。')  # 填入此步驟的虛構表單內容
-    in_period_time = page.locator('#occurred-at').input_value()  # 保存本場開始時的合法發生時間。
-    set_occurred(page,'2001-01-01T23:50')  # 填入此步驟的虛構表單內容
-    page.locator('#quantity-' + action_id).fill('0.25')  # 填入此步驟的虛構表單內容
-    page.get_by_role('button', name='新增人物').click()  # 依使用者動線點擊畫面入口
-    page.locator('#username').fill('browser_' + uuid4().hex[:12])  # 填入此步驟的虛構表單內容
-    page.locator('#password').fill('browser-test-password-2026')  # 填入此步驟的虛構表單內容
-    page.get_by_role('button', name='建立帳號，繼續原本的操作').click()  # 依使用者動線點擊畫面入口
-    expect(page.locator('#account-dialog')).not_to_be_visible()  # 等待並核對目前畫面狀態
-    expect(page.locator('#raw-text')).to_have_value('這一份原文，需要在升級帳號後完整保留。')  # 等待並核對目前畫面狀態
-    expect(page.locator('#occurred-at')).to_have_value('2001-01-01T23:50')  # 等待並核對目前畫面狀態
-    expect(page.locator('#goal-id')).to_have_value(goal['id'])  # 等待並核對目前畫面狀態
-    expect(page.locator('#quantity-' + action_id)).to_have_value('0.25')  # 等待並核對目前畫面狀態
-    page.get_by_role('button', name='新增人物').click()  # 依使用者動線點擊畫面入口
-    page.locator('#person-name').fill('虛構的同行朋友')  # 填入此步驟的虛構表單內容
-    page.locator('#person-role').fill('一起創作')  # 填入此步驟的虛構表單內容
-    page.get_by_role('button', name='保存人物').click()  # 依使用者動線點擊畫面入口
-    expect(page.locator('#account-dialog')).not_to_be_visible()  # 等待保存與表單還原完成，避免在仍開啟的 modal 背後改值。
-    expect(page.locator('#quantity-' + action_id)).to_have_value('0.25')  # 等待並核對目前畫面狀態
-    set_occurred(page,in_period_time)  # 舊日期已驗證升級保留；正式採計前由使用者改為目標期間內。
-    page.get_by_role('button', name='保存草稿並進入核對').click()  # 依使用者動線點擊畫面入口
+    page.locator('#raw-text').fill('這一份原文，需要在升級帳號後完整保留。')
+    historical_time = server_day(page, -30) + 'T23:50'
+    set_occurred(page, historical_time)
+    page.locator('[data-experience-next]').click()
+    page.locator('#goal-id').select_option(goal['id'])
+    page.locator('#quantity-' + action_id).fill('0.25')
+    # 期外數量會阻擋離開第二步，因此在第二步從帳號設定升級。
+    page.locator('#account-button').click()
+    page.get_by_role('button', name='建立帳號，保存世界').click()
+    page.locator('#username').fill('browser_' + uuid4().hex[:12])
+    page.locator('#password').fill('browser-test-password-2026')
+    page.get_by_role('button', name='建立帳號，繼續原本的操作').click()
+    expect(page.locator('#account-dialog')).not_to_be_visible()
+    expect(page.locator('#goal-id')).to_be_visible()
+    expect(page.locator('#goal-id')).to_have_value(goal['id'])
+    expect(page.locator('#quantity-' + action_id)).to_have_value('0.25')
+    page.locator('[data-experience-prev]').click()
+    expect(page.locator('#raw-text')).to_have_value('這一份原文，需要在升級帳號後完整保留。')
+    expect(page.locator('#occurred-at')).to_have_value(historical_time)
+    set_occurred(page, server_time(page))
+    page.locator('[data-experience-next]').click()
+    expect(page.locator('#quantity-' + action_id)).to_have_value('0.25')
+    page.locator('[data-experience-next]').click()
+    page.get_by_role('button', name='＋ 新增人物', exact=True).click()
+    person = page.locator('[data-pending-target]')
+    person.locator('[data-target-name]').fill('虛構的同行朋友')
+    person.locator('[data-target-role]').select_option('participant')
+    page.locator('[data-experience-review]').click()
+    page.locator('#story-reviewed').check()
     expect(page.locator('#review-form')).to_be_visible()  # 等待並核對目前畫面狀態
     page.locator('#summary').fill('由我確認的四分之一小時練習。')  # 填入此步驟的虛構表單內容
-    page.locator('#followups').fill('明天再練習')  # 填入此步驟的虛構表單內容
+    fill_followups(page, '明天再練習')
     page.get_by_role('button', name='我已核對，確認保存').click()  # 依使用者動線點擊畫面入口
     page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
@@ -118,7 +167,10 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     world = page.request.get(BASE + '/api/state').json()  # 透過實際測試用戶端操作 API 並保留回應
     assert world['rewards']['total'] == 1  # 核對積分帳本符合本案例預期
     assert next(g for g in world['goals'] if g['id'] == goal['id'])['actions'][0]['progress'] == '0.25'  # 斷言真實瀏覽器完成升級旅程並保留所選目標與貢獻的預期結果
-    assert world['experiences'][0]['person_id'] == world['people'][0]['id']  # 斷言真實瀏覽器完成升級旅程並保留所選目標與貢獻的預期結果
+    person = next(p for p in world['people'] if p['name'] == '虛構的同行朋友')
+    source = page.request.get(BASE + '/api/connections/stories/' + world['experiences'][0]['id'])
+    assert source.ok, source.text()
+    assert [p['id'] for p in source.json()['participants']] == [person['id']]
     new_record(page)  # 經由紀錄主分頁進入新經歷表單
     expect(page.locator('#raw-text')).to_have_value('')  # 等待並核對目前畫面狀態
     page.locator('#nav').get_by_role('link', name='目標', exact=True).click()  # 依使用者動線點擊畫面入口
@@ -157,16 +209,25 @@ def test_out_of_period_credit_shows_error_and_can_save_without_credit(page):
     goal = page.request.get(BASE + '/api/state').json()['goals'][0]
     action_id = goal['actions'][0]['id']
     new_record(page)
+    raw = '這是很久以前的經歷，不是新目標的投入。'
+    page.locator('#raw-text').fill(raw)
+    historical_day = server_day(page, -30)
+    set_occurred(page, historical_day + 'T12:00')
+    page.locator('[data-experience-next]').click()
     page.locator('#goal-id').select_option(goal['id'])
-    page.locator('#raw-text').fill('這是很久以前的經歷，不是新目標的投入。')
-    set_occurred(page,'2001-01-01T12:00')
-    page.locator('#quantity-' + action_id).fill('0.5')
-    page.get_by_role('button', name='保存草稿並進入核對').click()
-    page.get_by_role('button', name='我已核對，確認保存').click()
-    expect(page.locator('#notice')).to_contain_text('不在目標挑戰期間')
-    expect(page.locator('#summary')).to_have_value('這是很久以前的經歷，不是新目標的投入。')
+    quantity = page.locator('#quantity-' + action_id)
+    quantity.fill('0.5')
+    page.locator('[data-experience-next]').click()
+    expect(page.locator('#experience-step-title')).to_have_text('目標活動數量')
+    expect(page.locator('[data-goal-period-status]')).to_contain_text(historical_day)
+    expect(page.locator('[data-goal-period-status]')).to_contain_text(goal['start_date'])
+    expect(page.locator('[data-goal-period-status]')).to_contain_text('不在目標挑戰期間')
+    expect(quantity).to_have_value('0.5')
     assert page.request.get(BASE + '/api/state').json()['experiences'] == []
-    page.locator('#quantity-' + action_id).fill('')
+    page.get_by_role('button', name='保留經歷但不計入目標', exact=True).click()
+    page.locator('[data-experience-next]').click()
+    page.locator('[data-experience-review]').click()
+    expect(page.locator('#summary')).to_have_value(raw)
     page.get_by_role('button', name='我已核對，確認保存').click()
     page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
@@ -180,7 +241,7 @@ def test_saved_draft_survives_refresh_and_logout_login(page):  # 驗證：瀏覽
     onboarding(page)  # 以真實瀏覽器完成首次旅程並檢查 Lumi 出現時機
     new_record(page)  # 經由紀錄主分頁進入新經歷表單
     page.locator('#raw-text').fill('先保存，稍後再確認。')  # 填入此步驟的虛構表單內容
-    page.get_by_role('button', name='先存草稿').click()  # 依使用者動線點擊畫面入口
+    page.get_by_role('button', name='保存草稿並離開', exact=True).click()
     expect(page.get_by_role('link', name='繼續核對')).to_be_visible()  # 等待並核對目前畫面狀態
     page.reload()  # 執行此模組的共用工具操作
     expect(page.get_by_role('link', name='繼續核對')).to_be_visible()  # 等待並核對目前畫面狀態
@@ -201,6 +262,7 @@ def test_saved_draft_survives_refresh_and_logout_login(page):  # 驗證：瀏覽
     expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
     page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()  # 依使用者動線點擊畫面入口
     page.get_by_role('link', name='繼續核對').click()  # 依使用者動線點擊畫面入口
+    page.locator('[data-review-raw] > summary').click()
     expect(page.locator('.raw-source')).to_have_text('先保存，稍後再確認。')  # 等待並核對目前畫面狀態
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == 0  # 核對積分帳本符合本案例預期
 

@@ -46,13 +46,35 @@ def test_first_confirmation_within_eight_clicks(page):
         bounds = action.bounding_box()
         assert bounds['y'] + bounds['height'] <= nav_top
 
+    nav = page.locator('#nav')
+    tabs = nav.get_by_role('link')
+    expect(tabs).to_have_count(3)
+    for label, tab in zip(('今天', '目標', '紀錄'), tabs.all()):
+        expect(tab).to_have_accessible_name(label)
+        expect(tab).to_be_in_viewport(ratio=1)
+        box = tab.bounding_box()
+        assert 56 <= box['height'] <= 60
+        assert abs(box['width'] - (nav.bounding_box()['width'] - 8) / 3) <= 1
+        assert tab.evaluate("""node => {
+            const b = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(b.left + 8, b.top + b.height / 2));
+        }""")
+    expect(tabs.first).to_have_attribute('aria-current', 'page')
+
     writes = []
-    page.on('request', lambda req: writes.append(req.url) if req.method == 'POST' else None)
+    page.on('request', lambda req: writes.append(req.url)
+            if req.method == 'POST' and not req.url.endswith('/api/onboarding/events') else None)
     click('做完了', habits.get_by_role('listitem').first)
     sheet = page.get_by_role('dialog', name='背 20 個單字，做完了？')
     expect(sheet.get_by_role('spinbutton')).to_have_value('1')
     expect(sheet.get_by_placeholder('想記一句話嗎？（選填）')).to_be_visible()
-    click('確認', sheet)
+    with page.expect_response(lambda response: response.url.endswith('/api/onboarding/events')
+                              and response.request.post_data_json['event'] == 'first_confirmed') as event:
+        click('確認', sheet)
+    assert event.value.status == 204
+    payload = event.value.request.post_data_json
+    assert set(payload) == {'event', 'session_id', 'elapsed_ms'}
+    assert payload['elapsed_ms'] >= 0
     assert clicks() <= 8
     celebration = page.get_by_role('dialog', name='第一天！')
     expect(celebration.get_by_text('背 20 個單字 +1 · 今天 1/3', exact=True)).to_be_visible()

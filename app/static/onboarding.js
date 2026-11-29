@@ -21,10 +21,13 @@ const OnboardingUI = (() => {
     const d = current(), start = GoalsUI.today();
     if (deadline < start) throw new Error('截止日不可早於今天。');
     if (deadline !== d.deadline || d.start !== start || !d.actions) {
-      const dates = GoalsUI.allDays(start,deadline);
+      const schedule = OnboardingModel.habitSchedule(d.example, GoalsUI.allDays(start,deadline));
+      if (!schedule.dates.length) {
+        throw new Error('請選擇至少包含一個週一、週三或週五的期限。');
+      }
       const titles = d.actions?.map(action => action.title) ?? OnboardingModel.habitTitles(d.title.trim(),d.example);
       d.actions = titles.map(title => ({
-        title, unit:'次', per_occurrence:'1', dates:[...dates], weekdays:[0,1,2,3,4,5,6], cycle:'month',
+        title, unit:'次', per_occurrence:'1', cycle:schedule.cycle, weekdays:[...schedule.weekdays], dates:[...schedule.dates],
       }));
       d.deadline = deadline;
       d.start = start;
@@ -50,7 +53,7 @@ const OnboardingUI = (() => {
       ).join('')}<button class="primary space-top">就這樣開始</button>`;
     }
     return `<section class="narrow start-flow"><div class="start-progress"><progress max="3" value="${step}" aria-label="首次設定進度"></progress><span>${step}/3</span></div>
-      <h1 tabindex="-1">${['你想完成什麼？','預計什麼時候完成？','每天做這三件事'][step-1]}</h1>
+      <h1 tabindex="-1">${['你想完成什麼？','預計什麼時候完成？',d.example==='每週運動 3 次'?'週一、三、五做這三件事':'每天做這三件事'][step-1]}</h1>
       <form id="start-form" class="card" data-step="${step}">${fields}</form>
       ${step>1?link(routes[step-2],'上一步','text-button'):''}</section>`;
   }

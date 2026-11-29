@@ -1,13 +1,16 @@
 """四步最早可判定時防呆；真本機API/PG，保留錯誤輸入與最後伺服器防線。"""
 import os
+from tempfile import gettempdir
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 import pytest
 from playwright.sync_api import expect
-from test_journey import page,BASE,set_occurred,supplement_source
+from test_journey import page,BASE,server_day,server_time,set_occurred,supplement_source
 from test_integration_person_details import seed
 from test_draft_basic_ui import choose_existing
 
-ART=Path(os.environ.get('LIFEWORLD_UX_ARTIFACT_DIR','/private/tmp/lw-validation-evidence'))
+ART=Path(os.environ.get('LIFEWORLD_UX_ARTIFACT_DIR', Path(gettempdir()) / 'lw-validation-evidence'))
 def shot(page,width,name):
  ART.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(ART/f'{width}-{name}.png'),full_page=True)
 
@@ -26,8 +29,8 @@ def test_birthday_input_errors_before_add_preserve_text(page,width):
 @pytest.mark.parametrize('width',[320,390,1440])
 def test_goal_period_early_warning_and_explicit_omit_keeps_values(page,width):
  page.set_viewport_size({'width':width,'height':900});seed(page);goal=page.request.get(BASE+'/api/state').json()['goals'][0];action=goal['actions'][0]
- page.goto(BASE+'/#record');page.reload();expect(page.locator('#goal-id')).to_have_value('');page.locator('#raw-text').fill('期間前的真實經歷，仍應保存。');set_occurred(page,'2026-10-26T12:00');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option(goal['id'])
- quantity=page.locator('[name="quantity-'+action['id']+'"]');quantity.fill('0.5');expect(page.locator('[data-goal-period-status]')).to_contain_text('2026-10-26');expect(page.locator('[data-goal-period-status]')).to_contain_text(goal['start_date']);shot(page,width,'goal-period-error')
+ page.goto(BASE+'/#record');page.reload();expect(page.locator('#goal-id')).to_have_value('');page.locator('#raw-text').fill('期間前的真實經歷，仍應保存。');set_occurred(page,server_day(page, -1) + 'T12:00');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option(goal['id'])
+ quantity=page.locator('[name="quantity-'+action['id']+'"]');quantity.fill('0.5');expect(page.locator('[data-goal-period-status]')).to_contain_text(server_day(page, -1));expect(page.locator('[data-goal-period-status]')).to_contain_text(goal['start_date']);shot(page,width,'goal-period-error')
  page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('目標活動數量');expect(quantity).to_have_value('0.5')
  page.get_by_role('button',name='保留經歷但不計入目標',exact=True).click();expect(page.locator('#goal-id')).to_have_value('');expect(page.locator('[data-goal-retained]')).to_contain_text('0.5')
  page.locator('#goal-id').select_option(goal['id']);expect(quantity).to_have_value('0.5');quantity.fill('0');page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('人物關聯')
@@ -70,7 +73,7 @@ def test_api_validation_path_readable_retry_unknown_year_leap_day(page):
 
 def test_backend_range_rejection_guides_step2_and_preserves_summary(page):
  seed(page);goal=page.request.get(BASE+'/api/state').json()['goals'][0];a=goal['actions'][0];h={'X-CSRF-Token':page.request.get(BASE+'/api/auth/me').json()['csrf_token']}
- r=page.request.post(BASE+'/api/experiences/drafts',headers=h,data={'raw_text':'繞過前端仍有伺服器日期防線。','occurred_at':'2026-10-26T04:00:00Z','goal_id':goal['id'],'contributions':[{'action_id':a['id'],'quantity':'0.5'}]});assert r.ok,r.text();d=r.json()
+ r=page.request.post(BASE+'/api/experiences/drafts',headers=h,data={'raw_text':'繞過前端仍有伺服器日期防線。','occurred_at':server_day(page, -1) + 'T04:00:00Z','goal_id':goal['id'],'contributions':[{'action_id':a['id'],'quantity':'0.5'}]});assert r.ok,r.text();d=r.json()
  page.goto(BASE+'/#review/'+d['id']);page.reload();page.locator('#summary').fill('保留人工修改的摘要');page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#notice')).to_contain_text('不在目標挑戰期間');assert page.request.get(BASE+'/api/state').json()['experiences']==[]
  page.get_by_role('button',name='返回第二步修正目標與數量',exact=True).click();expect(page.locator('#experience-step-title')).to_have_text('目標活動數量');expect(page.locator('[data-quantity-input]').first).to_have_value('0.5');page.get_by_role('button',name='保留經歷但不計入目標',exact=True).click();page.locator('[data-experience-next]').click();page.locator('[data-experience-review]').click();expect(page.locator('#summary')).to_have_value('保留人工修改的摘要')
  page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
@@ -80,7 +83,7 @@ def test_backend_range_rejection_guides_step2_and_preserves_summary(page):
 
 def test_goal_switch_reload_and_date_change_revalidate(page):
  seed(page);g=page.request.get(BASE+'/api/state').json()['goals'][0];page.goto(BASE+'/#record?goal='+g['id']);page.reload();expect(page.locator('#goal-id')).to_have_value(g['id']);page.locator('#raw-text').fill('切換與回復不丟數量。');page.locator('[data-experience-next]').click();page.locator('[data-quantity-input]').first.fill('1.25');page.locator('#goal-id').select_option('');page.reload();page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option(g['id']);expect(page.locator('[data-quantity-input]').first).to_have_value('1.25')
- page.locator('[data-experience-prev]').click();set_occurred(page,'2026-10-26T12:00');page.locator('[data-experience-next]').click();expect(page.locator('[data-goal-period-status]')).to_contain_text('不在目標挑戰期間');page.locator('[data-experience-prev]').click();set_occurred(page,'2026-10-27T12:00');page.locator('[data-experience-next]').click();expect(page.locator('[data-goal-period-status]')).not_to_contain_text('不在目標挑戰期間');page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('人物關聯')
+ page.locator('[data-experience-prev]').click();set_occurred(page,server_day(page, -1) + 'T12:00');page.locator('[data-experience-next]').click();expect(page.locator('[data-goal-period-status]')).to_contain_text('不在目標挑戰期間');page.locator('[data-experience-prev]').click();set_occurred(page,server_time(page));page.locator('[data-experience-next]').click();expect(page.locator('[data-goal-period-status]')).not_to_contain_text('不在目標挑戰期間');page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('人物關聯')
 
 
 def test_two_goals_keep_independent_quantities(page):
@@ -88,22 +91,27 @@ def test_two_goals_keep_independent_quantities(page):
  # 沿用單一進行中挑戰：明確結束合成舊目標後才建立新目標。
  ended=page.request.post(BASE+'/api/goals/'+a['id']+'/review',headers=h,data={'request_id':'end-validation-goal','expected_revision':a['revision'],'decision':'end','confirmed':True})
  assert ended.ok,ended.text()
- r=page.request.post(BASE+'/api/goals',headers=h,data={'request_id':'second-validation-goal','title':'另一個測試目標','outcome':'不同單位','deadline':'2026-11-15','actions':[{'title':'距離'+str(i),'unit':'公里','target':'10','level':i+1,'dates':['2026-10-28'],'weekdays':[2]} for i in range(3)]});assert r.ok,r.text();b=r.json()
- page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('切換目標，不覆蓋原數量。');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option(a['id']);page.locator('[data-quantity-input]').first.fill('1.25');page.locator('#goal-id').select_option(b['id']);page.locator('[data-quantity-input]').first.fill('2.75');expect(page.locator('[data-goal-period-status]')).to_contain_text('2026-11-15');page.locator('#goal-id').select_option(a['id']);expect(page.locator('[data-quantity-input]').first).to_have_value('1.25');page.locator('#goal-id').select_option(b['id']);expect(page.locator('[data-quantity-input]').first).to_have_value('2.75')
+ today, deadline = server_day(page), server_day(page, 19)
+ r=page.request.post(BASE+'/api/goals',headers=h,data={'request_id':'second-validation-goal','title':'另一個測試目標','outcome':'不同單位','deadline':deadline,'actions':[{'title':'距離'+str(i),'unit':'公里','target':'10','level':i+1,'dates':[today],'weekdays':[date.fromisoformat(today).weekday()]} for i in range(3)]});assert r.ok,r.text();b=r.json()
+ page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('切換目標，不覆蓋原數量。');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option(a['id']);page.locator('[data-quantity-input]').first.fill('1.25');page.locator('#goal-id').select_option(b['id']);page.locator('[data-quantity-input]').first.fill('2.75');expect(page.locator('[data-goal-period-status]')).to_contain_text(deadline);page.locator('#goal-id').select_option(a['id']);expect(page.locator('[data-quantity-input]').first).to_have_value('1.25');page.locator('#goal-id').select_option(b['id']);expect(page.locator('[data-quantity-input]').first).to_have_value('2.75')
  assert not page.request.get(BASE+'/api/state').json()['experiences']
 
 
 def test_goal_period_uses_goal_timezone_at_real_ui_boundary(page):
  _,h=seed(page);g=page.request.get(BASE+'/api/state').json()['goals'][0]
+ # 用目標時區午夜換算成洛杉磯時間，涵蓋夏令時間與標準時間。
+ boundary = datetime.fromisoformat(g['start_date']).replace(tzinfo=ZoneInfo(g['schedule_timezone']))
+ local_boundary = boundary.astimezone(ZoneInfo('America/Los_Angeles'))
+ local_before = (boundary - timedelta(minutes=1)).astimezone(ZoneInfo('America/Los_Angeles'))
  assert page.request.put(BASE+'/api/profile',headers=h,data={'name':'跨時區合成測試','bio':'只測本機','timezone':'America/Los_Angeles'}).ok
- page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('洛杉磯還是前一天，目標依台北時間計算。');set_occurred(page,'2026-10-26T09:00');page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option(g['id']);page.locator('[data-quantity-input]').first.fill('0.5');expect(page.locator('[data-goal-period-status]')).to_contain_text('本次經歷：2026-10-27');page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('人物關聯')
- page.locator('[data-experience-prev]').click();page.locator('[data-experience-prev]').click();set_occurred(page,'2026-10-26T08:59');page.locator('[data-experience-next]').click();expect(page.locator('[data-goal-period-status]')).to_contain_text('本次經歷：2026-10-26');page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('目標活動數量');expect(page.locator('[data-quantity-input]').first).to_have_value('0.5')
+ page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('洛杉磯還是前一天，目標依台北時間計算。');set_occurred(page,local_boundary.strftime('%Y-%m-%dT%H:%M'));page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option(g['id']);page.locator('[data-quantity-input]').first.fill('0.5');expect(page.locator('[data-goal-period-status]')).to_contain_text('本次經歷：'+g['start_date']);page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('人物關聯')
+ page.locator('[data-experience-prev]').click();page.locator('[data-experience-prev]').click();set_occurred(page,local_before.strftime('%Y-%m-%dT%H:%M'));page.locator('[data-experience-next]').click();expect(page.locator('[data-goal-period-status]')).to_contain_text('本次經歷：'+(boundary.date()-timedelta(days=1)).isoformat());page.locator('[data-experience-next]').click();expect(page.locator('#experience-step-title')).to_have_text('目標活動數量');expect(page.locator('[data-quantity-input]').first).to_have_value('0.5')
 
 
 def test_server_race_rejection_always_has_visible_return_to_step2(page):
  """前端快照仍合法、伺服器競態拒絕時，隱藏的預警按鈕不可抑制錯誤退路。"""
  _,h=seed(page);g=page.request.get(BASE+'/api/state').json()['goals'][0]
- r=page.request.post(BASE+'/api/experiences/drafts',headers=h,data={'raw_text':'合法日期仍可能遇到目標版本變更。','occurred_at':'2026-10-27T04:00:00Z','goal_id':g['id'],'contributions':[{'action_id':g['actions'][0]['id'],'quantity':'0.5'}]});assert r.ok,r.text()
+ r=page.request.post(BASE+'/api/experiences/drafts',headers=h,data={'raw_text':'合法日期仍可能遇到目標版本變更。','occurred_at':server_time(page, utc=True),'goal_id':g['id'],'contributions':[{'action_id':g['actions'][0]['id'],'quantity':'0.5'}]});assert r.ok,r.text()
  page.goto(BASE+'/#review/'+r.json()['id']);page.reload();page.locator('#summary').fill('保留這段人工摘要')
  expect(page.locator('[data-review-goal-validation]')).to_be_hidden()
  page.route('**/api/drafts/*/confirm',lambda route:route.fulfill(status=422,json={'error':{'code':'contribution_out_of_range','message':'這段經歷不在目標挑戰期間；請移除貢獻後保存經歷。'}}))

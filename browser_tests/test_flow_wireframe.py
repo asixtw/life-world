@@ -1,4 +1,5 @@
 """完整流程原型只處理本機虛構狀態，不連正式 API。"""
+from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +30,8 @@ def test_full_wireframe_goal_record_people_and_night(page, wireframe_url, width,
     errors, api_calls = [], []
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.on('request', lambda r: api_calls.append(r.url) if '/api/' in r.url else None)
+    # 新建目標會以瀏覽器日期驗證截止日，先固定此旅程的起點。
+    page.clock.set_fixed_time(datetime(2026, 10, 28, 22))
     page.goto(wireframe_url)
     expect(page.get_by_text('獨立互動原型', exact=False).first).to_be_visible()
     page.get_by_label('你的稱呼').fill('原型測試者')
@@ -360,10 +363,11 @@ def test_history_survives_next_challenge_and_cancelled_extension(page, wireframe
     page.get_by_role('button', name='載入虛構示例', exact=True).click()
     page.get_by_role('button', name='查看目前挑戰', exact=True).click()
     page.get_by_role('button', name='回顧這次挑戰', exact=True).click()
-    page.get_by_label('延長截止日').fill('2027-01-31')
+    deadline = page.evaluate("shift(s.goal.deadline, 30)")
+    page.get_by_label('延長截止日').fill(deadline)
     page.get_by_role('button', name='延長並檢視三習慣安排', exact=True).click()
     page.get_by_role('button', name='取消修改', exact=True).click()
-    expect(page.get_by_text('2027-01-31', exact=False)).to_have_count(0)
+    expect(page.get_by_text(deadline, exact=False)).to_have_count(0)
     page.get_by_role('button', name='回顧這次挑戰', exact=True).click()
     page.get_by_label('我已核對成果或結束選擇').check()
     page.get_by_role('button', name='結束這次挑戰', exact=True).click()
@@ -686,7 +690,7 @@ def test_followup_task_can_be_selected_by_a_later_record(page, wireframe_url):
     page.get_by_role('button',name='整理為草稿',exact=True).click()
     page.get_by_label('建立後續任務（選填）',exact=True).check()
     page.get_by_label('後續任務名稱',exact=True).fill('整理下次討論筆記')
-    page.get_by_label('後續任務日期',exact=True).fill('2026-11-01')
+    page.get_by_label('後續任務日期',exact=True).fill(page.evaluate('shift(dateNow(), 2)'))
     page.get_by_label('確認經歷內容正確').check()
     page.get_by_role('button',name='確認保存',exact=True).click()
     before=page.evaluate("JSON.parse(localStorage.getItem('lifeworld:flow-wireframe:v1'))")

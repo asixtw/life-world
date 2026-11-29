@@ -2,6 +2,7 @@
 from pathlib import Path  # 保存虛構資料截圖。
 import pytest  # 參數化手機及桌面。
 from playwright.sync_api import expect  # 等待實際畫面結果。
+from test_journey import server_day
 from test_journey import BASE, page  # 使用隔離 Chromium 視窗。
 
 
@@ -21,7 +22,7 @@ def fill_wizard(page, title='我的習慣挑戰'):  # 完整使用者操作，�
     page.get_by_role('button', name='下一步').click()  # 進入成果與期限。
     page.locator('#outcome').fill('完成作品並留下照片')  # 設定達成的樣子。
     assert page.locator('#goal-deadline').input_value() == ''  # 不預填一個月。
-    page.locator('#goal-deadline').fill('2026-11-30')  # 明確選期限。
+    page.locator('#goal-deadline').fill(server_day(page, 30))  # 明確選期限。
     page.get_by_role('button', name='下一步').click()  # 設定第一個習慣。
     for i, name in enumerate(['閱讀', '整理', '分享']):  # 三個習慣逐一確認。
         page.locator('#action-title-' + str(i)).fill(name)  # 使用具體習慣名稱。
@@ -77,7 +78,7 @@ def test_wizard_survives_refresh_and_cancel(page):  # 建立草稿不因返回�
     expect(page.locator('#goal-title')).to_have_value('保留我的設定')  # 即時保存有效。
     page.get_by_role('button', name='下一步').click()  # 進入期限。
     page.locator('#outcome').fill('一份保留的成果描述')  # 填寫成果。
-    page.locator('#goal-deadline').fill('2026-11-30')  # 填寫期限。
+    page.locator('#goal-deadline').fill(server_day(page, 30))  # 填寫期限。
     page.get_by_role('button', name='下一步').click()  # 進入習慣。
     page.locator('#action-title-0').fill('閱讀')  # 寫入第一個習慣。
     page.get_by_role('button', name='每天', exact=True).click()  # 建立排程。

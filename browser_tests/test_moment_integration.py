@@ -1,6 +1,6 @@
 """R2資訊架構接真實API；來源/時間與人物輸入不因分頁或錯誤遺失。"""
 from test_journey import supplement_source
-from test_journey import set_occurred
+from test_journey import identity_time, server_day, set_occurred
 import pytest
 import os
 from pathlib import Path
@@ -16,8 +16,10 @@ def shot(page,width,name):
 
 
 def start(page):
-    person,_=seed(page);page.goto(BASE+'/#record');page.reload()
-    expect(page.locator('#occurred-at')).to_have_value('2026-10-27T15:00')
+    person,_=seed(page);page.goto(BASE+'/#record')
+    with page.expect_response(lambda response: response.url == BASE+'/api/auth/me') as auth:
+        page.reload()
+    expect(page.locator('#occurred-at')).to_have_value(identity_time(auth.value.json()))
     return person
 
 
@@ -31,11 +33,11 @@ def test_moment_tabs_keep_text_media_and_time_feedback(page,width):
     expect(page.locator('.media-item')).to_be_visible();shot(page,width,'step1-photo')
     page.get_by_role('tab',name='語音',exact=True).click();expect(page.locator('#raw-text')).not_to_be_visible();shot(page,width,'step1-audio')
     page.get_by_role('tab',name='文字',exact=True).click();expect(page.locator('#raw-text')).to_have_value('原文保留，素材不是自動確認。')
-    page.locator('[data-moment-time] summary').click();set_occurred(page,'2026-10-28T12:00')
+    page.locator('[data-moment-time] summary').click();set_occurred(page,server_day(page, 1) + 'T12:00')
     page.locator('[data-experience-next]').click();expect(page.locator('[data-moment-time-error]')).to_contain_text('未來');shot(page,width,'time-error')
     expect(page.locator('#experience-step-title')).to_have_text('記錄這一刻。')
     assert not page.request.get(BASE+'/api/state').json()['drafts']
-    set_occurred(page,'2026-10-27T12:00');page.locator('[data-experience-next]').click()
+    set_occurred(page,server_day(page, -1) + 'T12:00');page.locator('[data-experience-next]').click()
     expect(page.locator('#experience-step-title')).to_have_text('目標活動數量')
     page.locator('[data-experience-prev]').click();page.get_by_role('tab',name='拍照／影像',exact=True).click();expect(page.locator('.media-item')).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -44,7 +46,7 @@ def test_moment_tabs_keep_text_media_and_time_feedback(page,width):
 def test_category_change_preserves_visible_unadded_input_and_can_add_next(page):
     old=os.environ.get('LIFEWORLD_SUPPLEMENT_OLD_SCRIPT')
     if old:page.route('**/static/experience_supplements.js',lambda route:route.fulfill(path=old,content_type='application/javascript'))  # 明示舊元件紅燈，不用於驗收。
-    person=start(page);page.locator('#raw-text').fill('人物資訊由我核對。');set_occurred(page,'2026-10-27T12:00')
+    person=start(page);page.locator('#raw-text').fill('人物資訊由我核對。');set_occurred(page,server_day(page, -1) + 'T12:00')
     page.locator('[data-experience-next]').click();page.locator('[data-experience-next]').click()
     page.get_by_role('button',name='選擇既有人物',exact=True).click();page.locator('[data-workflow-pick="'+person['id']+'"]').click();page.locator('[data-workflow-role]').select_option('interaction')
     card=page.locator('[data-supplement-person]');card.locator('summary').first.click()

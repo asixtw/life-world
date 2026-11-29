@@ -161,3 +161,10 @@ HabitScheduleDisclosure v0.3沿用calendar端點，每次明確請求當月與�
 `upgrade`保留來源Owner；`login`只登入既有Google映射，未知映射404 `google_world_not_found`，不建立新世界。Guest切換不同Owner需明確`discard_guest=true`，成功提交後才啟動既有14天待清除；同Owner不建立待清除紀錄。
 
 新增 `POST /api/auth/external/status`，輸入`{challenge_id}`，同源／當前Session／CSRF驗證。已提交時回`{status:"committed",mode,source_owner_id,owner_id,guest_abandoned}`；未提交回`{status:"not_committed",owner_id,expired}`。只核對既有收據與owner交易鎖，不重送交換或新增清除。不同Session／Owner無權查詢。完整邊界及驗收見[修復包](auth/google-world-transition-2026-11-10/README.md)。
+
+## 上手埋點
+
+- `POST /api/onboarding/events` 回傳 `204`。接收 UUID 格式的 `session_id` 及 `event`（`landing`、`start`、`first_confirmed`）。僅 `first_confirmed` 需要非負整數 `elapsed_ms`。`landing` 可在訪客建立前送出，後兩步使用同來源 Cookie 與 CSRF。每個瀏覽器工作階段的各事件只保存第一次。
+- `GET /api/onboarding/summary` 需有有效工作階段。回傳 `landing`、`start`、`first_confirmed` 計數、`median_elapsed_ms` 和 `completion_rate`。完成率以所有收到的落地事件為分母，包含落地後離開者。缺乏樣本的數值為 `null`。
+- 事件儲存在服務的 `data_dir/onboarding-metrics/`。標準輸出保留事件、時間和可用的耗時。本機摘要只涵蓋同一資料目錄接收的事件。留存與清除政策待定。
+- 目標 Dashboard 新增 `weeklyTasks`（`confirmed`、`scheduled`）。以目標時區週一至週日的實際排程為準，每個週排程習慣的同一安排日最多計一次已採計的確認。沒有週排程習慣時回傳 `null`。

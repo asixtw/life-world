@@ -80,6 +80,15 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
             zone = ZoneInfo(goal['schedule_timezone'] or user['timezone'])
             days = { (today - timedelta(days=i)).isoformat(): {} for i in range(6, -1, -1) }
             confirmed_today = set()
+            monday = (today - timedelta(days=today.weekday())).isoformat()
+            sunday = (today + timedelta(days=6-today.weekday())).isoformat()
+            # 同一個習慣、日期只算一次，且須落在本週實際安排。
+            weekly_confirmed = set()
+            weekly_schedule = {
+                (action['id'], day)
+                for action in goal['actions'] if action['cycle'] == 'week'
+                for day in action['dates'] or [] if monday <= day <= sunday
+            }
             first = datetime.combine(today-timedelta(days=6), datetime.min.time(), zone).isoformat()
             last = datetime.combine(today+timedelta(days=1), datetime.min.time(), zone).isoformat()
             # 以 experience_id 去重，不把一段經歷的多個習慣貢獻算成多段故事。
@@ -89,6 +98,9 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
                 day = datetime.fromisoformat(row['occurred_at']).astimezone(zone).date().isoformat()
                 if day in days:
                     days[day][row['id']] = {key: row[key] for key in ('id','summary','raw_text','occurred_at')}
+                slot = (row['action_id'], day)
+                if slot in weekly_schedule:
+                    weekly_confirmed.add(slot)
                 if day == goal['today']:
                     confirmed_today.add(row['action_id'])
             in_period = bool(goal['start_date'] and goal['deadline'] and goal['start_date'] <= goal['today'] <= goal['deadline'])
@@ -98,7 +110,8 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
                 habits.append({'actionId':action['id'], 'title':action['title'], 'unit':action['unit'], 'progress':action['progress'], 'target':action['target'], 'plannedToday':planned, 'plannedQuantityToday':planned_quantity(action['quantity_versions'], goal['today']) if planned else None, 'confirmedToday':action['id'] in confirmed_today, 'scheduledDayCount':len(action['dates']) if action['dates'] is not None else None, 'nextScheduledDate':next((day for day in sorted(action['dates'] or []) if day>=goal['today']),None) if goal['status']=='active' else None, 'scheduleDates':action['dates'], 'quantityVersions':action['quantity_versions']})
             tasks = [dict(r) for r in c.execute('SELECT t.* FROM tasks t JOIN experiences e ON e.id=t.experience_id AND e.owner_id=t.owner_id WHERE t.owner_id=? AND e.goal_id=? AND NOT t.done ORDER BY t.id', (owner, goal_id))]
             drafts = [dict(r) for r in c.execute("SELECT id,raw_text,updated_at FROM drafts WHERE owner_id=? AND goal_id=? AND status='draft' ORDER BY updated_at DESC,id", (owner, goal_id))]
-            return {'goal':{k:goal[k] for k in ('id','title','outcome','status','start_date','deadline','revision')}, 'goalId':goal_id, 'today':goal['today'], 'timezone':str(zone), 'updatedAt':self.now().isoformat(), 'habits':habits, 'openTasks':tasks, 'drafts':drafts, 'unconfirmedDraftCount':len(drafts), 'pendingContributions':[p for p in goal['pending_contributions'] if p['status']=='pending'], 'trend':{'status':'available','days':[{'date':day,'confirmedExperienceCount':len(rows),'experiences':sorted(rows.values(),key=lambda r:(r['occurred_at'],r['id']))} for day,rows in days.items()]}}
+            weekly_tasks = {'confirmed': len(weekly_confirmed), 'scheduled': len(weekly_schedule)}
+            return {'weeklyTasks': weekly_tasks if any(a['cycle'] == 'week' for a in goal['actions']) else None, 'goal':{k:goal[k] for k in ('id','title','outcome','status','start_date','deadline','revision')}, 'goalId':goal_id, 'today':goal['today'], 'timezone':str(zone), 'updatedAt':self.now().isoformat(), 'habits':habits, 'openTasks':tasks, 'drafts':drafts, 'unconfirmedDraftCount':len(drafts), 'pendingContributions':[p for p in goal['pending_contributions'] if p['status']=='pending'], 'trend':{'status':'available','days':[{'date':day,'confirmedExperienceCount':len(rows),'experiences':sorted(rows.values(),key=lambda r:(r['occurred_at'],r['id']))} for day,rows in days.items()]}}
 
     def calendar(self, owner, goal_id, start=None, end=None):  # 用實際日期取代固定 28 日。
         with self.db.connect() as c:  # 使用同一讀取快照。

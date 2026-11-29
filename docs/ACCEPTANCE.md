@@ -1,5 +1,30 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-29 Linux 瀏覽器回歸
+
+- 即時服務的測試日期以帳號時區及伺服器時鐘為準。Alpha 與 Google 替身保留各自的固定時鐘。唯讀比對排除每次請求重新產生的 `user.server_now`，其餘世界狀態照常比對。
+- 測試伺服器、日誌及新增截圖使用暫存目錄，測試不再依賴 macOS 的 `/private/tmp`。早期驗證截圖仍可用 `LIFEWORLD_UX_ARTIFACT_DIR` 指定。子程序預設使用目前 pytest 的 Python，可由 `LIFEWORLD_API_TEST_PYTHON` 覆寫。
+- Google 交換測試預設自行在隨機本機埠啟動。手動模式可用 `.venv/bin/python -m browser_tests.google_transition_server --data-dir "$(mktemp -d /tmp/lw-google.XXXXXX)"`，再以 `GOOGLE_TRANSITION_TEST_URL=http://127.0.0.1:8010` 指向該實例。
+- 紀錄測試依序操作原文與時間、目標與數量、人物和核對。AI 案例走原有授權流程，素材的無辨識服務案例使用獨立 fixture。
+
+在第一個終端機啟動隔離服務。新時鐘檔預設為 `realtime`，`--synthetic-ai` 只啟用本機替身。
+
+```bash
+lw_browser_dir=$(mktemp -d /tmp/lw-browser.XXXXXX)
+printf '%s\n' "$lw_browser_dir/clock"
+.venv/bin/python -m browser_tests.clock_server --data-dir "$lw_browser_dir/data" \
+  --clock-file "$lw_browser_dir/clock" --port 8001 --synthetic-ai
+```
+
+在第二個終端機把 `LIFEWORLD_TEST_CLOCK_FILE` 指向同一份時鐘檔。到期回顧測試會暫時調時，結束後還原。
+
+```bash
+LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-browser.XXXXXX/clock PYTHONPATH=tests \
+  .venv/bin/python -m pytest browser_tests -q --tb=short
+```
+
+本輪後端 846 passed、0 failed、96 skipped、1 xfailed，使用沙盒外置的 asyncio pipe 相容層。Node 前端 7 個測試檔通過。隔離啟動器與 API 冒煙測試 4 passed，含 2034 年 12 月時鐘、AI 授權與預留及 Google 替身交換。Chromium 收集 368 案，啟動遇到 `shutdown: Operation not permitted`，瀏覽器操作為 NOT RUN。
+
 ## 2026-11-29 MLP P0 3D 房間、使用指南與音訊
 
 - `LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider --ignore=browser_tests`：844 passed、96 skipped、1 xfailed。
@@ -247,3 +272,108 @@ NOT RUN：Cloud Build、Cloud Run 部署、真實 alpha 的 011 與權限套用�
 ## 2026-11-12 · web 發布允許公開存取
 
 `deploy/tests/test_release.py`：32 OK（新增 web 公開仍可發布、API 公開在部署前拒絕；修改前 web 那一項錯誤）。`tests/test_api_build_config.py`＋`deploy/tests/test_web_main.py`：14 passed。唯讀預檢 api、web 都是 `PREFLIGHT_OK`。NOT RUN：經 main 觸發的 web 實際發布。
+
+
+## 手機導覽、上手衡量與每週任務
+
+本輪日期盤點直接修改 43 個測試函式及 8 個既有共用函式。共用函式的呼叫案例一併改用相對日期。下列為直接變更清單。
+
+- [test_connections.py](../browser_tests/test_connections.py)
+  - `seed_stories`
+- [test_draft_ai_consent_ui.py](../browser_tests/test_draft_ai_consent_ui.py)
+  - `review`
+  - `test_step1_ai_intent_uses_existing_review_consent_not_early_provider`
+- [test_draft_basic_ui.py](../browser_tests/test_draft_basic_ui.py)
+  - `record`
+- [test_draft_review.py](../browser_tests/test_draft_review.py)
+  - `test_review_summary_tasks_survive_save_reload_and_confirm`
+  - `test_review_save_failure_keeps_inputs_and_source_recheck_survives_reload`
+  - `test_saving_unreviewed_summary_does_not_silently_accept_missing_source_hash`
+  - `test_two_person_review_candidates_are_checked_independently_before_confirm`
+  - `test_raw_candidate_recheck_and_missing_evidence_do_not_guess_or_write_early`
+  - `test_existing_person_preview_shows_prior_facts_without_overwriting_them`
+  - `test_candidate_person_version_conflict_keeps_review_and_does_not_write`
+  - `test_step3_manual_supplement_to_review_confirm_without_seeded_candidates`
+  - `test_step3_unadded_input_is_protected_and_local_draft_restores_both_stages`
+  - `test_step3_compact_picker_has_explicit_role_and_keeps_plain_diary_path`
+- [test_early_validation.py](../browser_tests/test_early_validation.py)
+  - `test_goal_period_early_warning_and_explicit_omit_keeps_values`
+  - `test_backend_range_rejection_guides_step2_and_preserves_summary`
+  - `test_goal_switch_reload_and_date_change_revalidate`
+  - `test_two_goals_keep_independent_quantities`
+  - `test_goal_period_uses_goal_timezone_at_real_ui_boundary`
+  - `test_server_race_rejection_always_has_visible_return_to_step2`
+- [test_experience_four_steps.py](../browser_tests/test_experience_four_steps.py)
+  - `test_pending_four_steps_and_choices`
+  - `test_guest_diary_and_failure_preserves_input`
+  - `test_cancel_pending_person_leaves_no_orphan`
+  - `test_goal_quantity_and_media_survive_steps`
+- [test_experience_people_picker.py](../browser_tests/test_experience_people_picker.py)
+  - `record`
+  - `test_existing_participation_and_same_person_mention_both_survive_edit`
+- [test_flow_wireframe.py](../browser_tests/test_flow_wireframe.py)
+  - `test_full_wireframe_goal_record_people_and_night`
+  - `test_history_survives_next_challenge_and_cancelled_extension`
+  - `test_followup_task_can_be_selected_by_a_later_record`
+- [test_gate_a_evidence.py](../browser_tests/test_gate_a_evidence.py)
+  - `test_gate_a_full_flow_video_and_readback`
+- [test_goal_flow.py](../browser_tests/test_goal_flow.py)
+  - `fill_wizard`
+  - `test_wizard_survives_refresh_and_cancel`
+- [test_integration_person_details.py](../browser_tests/test_integration_person_details.py)
+  - `seed`
+  - `test_saved_draft_delete_only_clears_its_media_scope`
+  - `test_saved_multi_person_draft_roundtrip_and_confirm_do_not_drop_targets`
+  - `test_manual_summary_survives_return_and_requires_review_when_raw_changes`
+  - `test_unsaved_summary_does_not_leak_into_another_draft`
+  - `test_two_pending_people_can_be_added_with_independent_roles_before_confirm`
+  - `test_partial_multi_person_local_draft_survives_leaving_and_new_page`
+  - `test_mobile_record_focus_has_explicit_exit_and_restores_navigation`
+  - `test_pending_person_capacity_refuses_extra_without_losing_existing_names`
+  - `test_step4_relationship_preview_is_read_only_and_keeps_people_separate`
+  - `test_person_preview_long_source_scrolls_without_moving_footer`
+  - `test_person_review_is_unique_and_resets_only_after_relationship_change`
+  - `test_new_draft_revision_keeps_edited_goal_quantity_in_summary_and_confirm`
+- [test_journey.py](../browser_tests/test_journey.py)
+  - `test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contribution`
+  - `test_out_of_period_credit_shows_error_and_can_save_without_credit`
+- [test_moment_integration.py](../browser_tests/test_moment_integration.py)
+  - `start`
+  - `test_moment_tabs_keep_text_media_and_time_feedback`
+  - `test_category_change_preserves_visible_unadded_input_and_can_add_next`
+- [test_people.py](../browser_tests/test_people.py)
+  - `seed`
+
+固定時鐘涵蓋 `test_public_alpha_ui.py`、`test_lw_pwa_baseline.py`、Google transition 與 RC 專用測試服務，以及原型既有 `demoTime` 的日曆案例。跨日測試 `test_expiry_extend_and_apply_pending_in_real_browser` 繼續使用 `clock_server` 的可推進時鐘。原型完整旅程新增 Playwright 固定時間。
+
+剩餘固定值用於人工輸入的歷史任職資料、原型歷史經歷、攔截回傳的合成 AI 收據與證據路徑。靜態盤點未發現其他日期依賴未凍結正式 App 測試服務的案例。
+
+本輪驗證結果
+
+- 指定非瀏覽器 pytest 命令在 asyncio 喚醒 socket 遇到沙盒限制。使用儲存庫外的 OS pipe 相容層執行同一套件，846 passed／0 failed／96 skipped／1 xfailed。最後再跑上手事件與目標儀表板，11 passed／0 failed。
+- `node --test tests/frontend_{today,onboarding,audio_lifecycle}.cjs`，3 個測試檔通過。
+- `PYTHONPATH=tests` 收集 368 個瀏覽器案例。執行 `browser_tests/test_today.py` 時 Chromium 啟動遭沙盒拒絕，1 個環境 ERROR，實際畫面與跨日流程為 NOT RUN。
+- 實際訪客的上手中位數及完成率待量測。
+
+### Chromium 失敗案例定向修復
+
+- 修復前重跑原定五案，1 passed／4 failed。AI 停用案當輪通過，另以舊助手重試五次也通過。Google 在訪客身分回讀前打開對話框，首頁在世界快照失敗後未呈現 Lumi 與重試，Alpha 手機及桌面在配額階段未等到匿名入口。
+- 修復後原定五案 5 passed／0 failed。最終合併重跑原定五案及九個相鄰案例，14 passed／0 failed／0 skipped。包含原有「今天」首屏、八次點擊、頂欄高度及快速確認重送驗證。未重跑完整套件。
+
+```bash
+LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-browser.4zHOiu/clock \
+LIFEWORLD_TEST_URL=http://127.0.0.1:8001 PYTHONPATH=/tmp/lw-pytest-wakeup:tests \
+  .venv/bin/python -m pytest \
+    browser_tests/test_draft_ai_consent_ui.py::test_unavailable_capability_keeps_manual_and_does_not_call_provider \
+    browser_tests/test_google_world_transition.py::test_cancel_and_unknown_login_preserve_guest \
+    browser_tests/test_home_habits.py::test_home_error_keeps_lumi_and_retry \
+    browser_tests/test_public_alpha_ui.py::test_alpha_real_browser_goal_record_refresh_and_quota \
+    'browser_tests/test_draft_ai_consent_ui.py::test_manual_default_first_consent_cancel_and_reuse_keep_candidate_editable[390]' \
+    browser_tests/test_draft_ai_consent_ui.py::test_revoke_is_real_and_next_selection_requires_consent_again \
+    browser_tests/test_draft_ai_consent_ui.py::test_provider_failure_preserves_manual_and_failure_receipts \
+    'browser_tests/test_google_world_transition.py::test_existing_world_switch_and_local_cleanup_are_owner_scoped[False]' \
+    'browser_tests/test_home_habits.py::test_home_rows_and_context[390]' \
+    browser_tests/test_public_alpha_ui.py::test_alpha_guest_primary_entry_needs_no_registration \
+    browser_tests/test_today.py \
+    -q --tb=short -p no:cacheprovider
+```
