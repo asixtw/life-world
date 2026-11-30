@@ -3,6 +3,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import PurePath
 from typing import Protocol
+import re
 import warnings
 import wave
 
@@ -14,16 +15,26 @@ from .errors import DomainError, require
 
 IMAGE_TYPES = {'image/png': 'PNG', 'image/jpeg': 'JPEG'}
 AUDIO_TYPES = ('audio/wav', 'audio/x-wav', 'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg')
+RECOGNIZE_PATH = '/api/media/recognize'
+MULTIPART_OVERHEAD = 64 * 1024
+EVIDENCE_PATH = re.compile(r'/api/goals/[^/]+/evidence')
+
+
+def is_multipart_upload(scope):
+    return scope.get('method') == 'POST' and (
+        scope['path'] == RECOGNIZE_PATH or bool(EVIDENCE_PATH.fullmatch(scope['path'])))
 
 
 class MediaBodyLimit:
     """在 multipart 解析／暫存前限制總量，包含未提供 Content-Length 的串流。"""
-    def __init__(self, app, max_bytes):
+    def __init__(self, app, max_bytes, evidence_max_bytes):
         self.app, self.max_bytes = app, max_bytes
+        self.evidence_max_bytes = evidence_max_bytes
 
     async def __call__(self, scope, receive, send):
-        if scope['type'] != 'http' or scope['path'] != '/api/media/recognize':
+        if scope['type'] != 'http' or not is_multipart_upload(scope):
             return await self.app(scope, receive, send)
+        limit = self.max_bytes if scope['path'] == RECOGNIZE_PATH else self.evidence_max_bytes
         size = 0
         started = False
         exceeded = False
@@ -38,7 +49,7 @@ class MediaBodyLimit:
             message = await receive()
             if message['type'] == 'http.request':
                 size += len(message.get('body', b''))
-                if size > self.max_bytes:
+                if size > limit:
                     exceeded = True
                     raise UploadLimitExceeded()
             return message

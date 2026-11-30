@@ -16,7 +16,7 @@ from .ai import ManualAssistant  # 使用保留原文的手動整理提供者
 from .errors import DomainError, require  # 共用領域錯誤與條件檢查
 from .schemas import format_decimal  # 載入領域輸入模型或十進位格式工具
 from .security import PASSWORDS, DUMMY_HASH, digest, new_session, require_registered  # 共用密碼、工作階段與帳號權限檢查
-from .persons import PersonsMixin
+from .persons import PersonsMixin, is_profile_note, profile_receipts
 from .person_experiences import PersonExperiencesMixin
 from . import relation_sources
 from .person_details import PersonDetailsMixin
@@ -489,6 +489,29 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
             for source_id in set(data.source_experience_ids):  # 逐項處理清單中的資料，保留目前交易或查詢條件
                 c.execute('INSERT INTO note_sources(note_id,experience_id) VALUES (?,?)', (note_id, source_id))  # 新增私人筆記引用來源；值以參數傳入
             return dict(self._owned(c, 'notes', note_id, owner), source_experience_ids=data.source_experience_ids)  # 回傳保存私人準備、模擬或訊息草稿，不改正式成果的結果
+
+    def _editable_note(self, c, owner, note_id):
+        self._onboarded(c, owner)
+        note = self._owned(c, 'notes', note_id, owner)
+        # 共表的人物設定由正式回執辨識，對外使用與不存在資料相同的 404。
+        require(not is_profile_note(note, profile_receipts(c, owner)),
+                404, 'not_found', '找不到可存取的資料。')
+        return note
+
+    def edit_note(self, owner, note_id, data):
+        with self.db.connect(write=True, owner=owner) as c:
+            note = self._editable_note(c, owner, note_id)
+            title = data.title if 'title' in data.model_fields_set else note['title']
+            c.execute('UPDATE notes SET content=?, title=? WHERE id=? AND owner_id=?',
+                      (data.content, title, note_id, owner))
+            return self._note_with_sources(c, dict(note, content=data.content, title=title))
+
+    def delete_note(self, owner, note_id):
+        with self.db.connect(write=True, owner=owner) as c:
+            self._editable_note(c, owner, note_id)
+            # 來源只移除關聯，與筆記一起提交，保留原始經歷。
+            c.execute('DELETE FROM note_sources WHERE note_id=?', (note_id,))
+            c.execute('DELETE FROM notes WHERE id=? AND owner_id=?', (note_id, owner))
 
     def edit_task(self, owner, task_id, data):  # 更新待辦，不重複增加積分或行動進度
         with self.db.connect(write=True, owner=owner) as c:  # 開啟可回滾的寫入交易，相關修改一起提交

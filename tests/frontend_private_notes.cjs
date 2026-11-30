@@ -31,3 +31,26 @@ test('正常與暫停服務的歡迎頁均移除舊功能名稱', () => {
   state.capabilities.public_gate_closed = true;
   assert.doesNotMatch(welcome(), /人物劇場|小劇場|草稿箱/);
 });
+
+test('共用筆記頁顯示寫作提示、人物範圍及舊筆記操作', () => {
+  const view = source.slice(source.indexOf('const notePrompts ='), source.indexOf('function updateNoteDirty('));
+  const notesView = vm.runInNewContext(`${view}\nnotesView`, {
+    state: {world: {
+      people: [{id:'p', name:'小書'}],
+      notes: [{id:'n', person_id:'p', kind:'message', title:'舊標題', content:'原文', source_experience_ids:['x']}],
+    }},
+    heading: (title, subtitle) => title + subtitle,
+    time: () => '時間', link: (_route,label) => label, empty: text => text, esc: String,
+  });
+  const html = notesView(new URLSearchParams('person=p'));
+  assert.match(html, /不是每件事都需要有答案。有時候，先寫下來就好。/);
+  assert.match(html, /關於〈小書〉的私人筆記/);
+  assert.match(html, /想到什麼就寫下來…/);
+  assert.match(html, /留下這段想法/);
+  assert.deepEqual([...html.matchAll(/data-prompt="\d">([^<]+)/g)].map(match => match[1]),
+    ['最近卡住的事', '想對某人說的話', '還沒成形的念頭']);
+  assert.match(html, /舊標題/);
+  assert.match(html, /引用 1 筆來源/);
+  assert.match(html, />編輯<.*\n.*>刪除</);
+  assert.doesNotMatch(html, /設成(?:目標)/);
+});

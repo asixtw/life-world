@@ -25,9 +25,9 @@ def test_large_camera_photo_is_optimized_before_upload(page,width,tmp_path):
         message=BytesParser(policy=default).parsebytes(('Content-Type: '+route.request.headers['content-type']+'\r\nMIME-Version: 1.0\r\n\r\n').encode()+content)
         file=next(part for part in message.iter_parts() if part.get_param('name',header='content-disposition')=='file')
         payload=file.get_payload(decode=True)
-        assert file.get_content_type()=='image/jpeg' and len(payload)<=2000000
+        assert file.get_content_type()=='image/jpeg' and len(payload)<=500*1024
         from io import BytesIO
-        with Image.open(BytesIO(payload)) as image:assert max(image.size)<=2400
+        with Image.open(BytesIO(payload)) as image:assert max(image.size)<=1600
         uploads.append(len(payload));route.fulfill(json={'text':'手機相片合成辨識候選','applied':False,'server_retention':'none','source':{'kind':'image','mime':'image/jpeg','size':len(payload),'sha256':'a'*64}})
     page.route('**/api/media/recognize',recognition)
     if page.get_by_role('tab',name='拍照／影像',exact=True).count():page.get_by_role('tab',name='拍照／影像',exact=True).click()
@@ -38,4 +38,4 @@ def test_large_camera_photo_is_optimized_before_upload(page,width,tmp_path):
     page.reload();expect(page.locator('.media-item h3')).to_contain_text(photo.name)
     # 原圖不寫入本機工作區；只保留轉換後的有界Blob與原檔名/大小metadata。
     sizes=page.evaluate('''async()=>new Promise((resolve,reject)=>{const r=indexedDB.open('lifeworld-media-local',1);r.onsuccess=()=>{const db=r.result,t=db.transaction('workspaces'),q=t.objectStore('workspaces').getAll();q.onsuccess=()=>{resolve(q.result.flatMap(x=>x.items.map(i=>i.blob.size)));db.close();};q.onerror=()=>reject(q.error);};})''')
-    assert sizes and max(sizes)<=2000000
+    assert sizes and max(sizes)<=500*1024

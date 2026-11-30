@@ -7,6 +7,7 @@ import ipaddress
 import logging
 import re
 from .errors import DomainError
+from .media import is_multipart_upload
 from .postgres import execute_batch
 
 log=logging.getLogger(__name__)
@@ -318,20 +319,25 @@ class AlphaDatabase:
 
 
 class AlphaBodyLimit:
-    """限制 JSON 寫入；媒體由獨立串流護欄負責，避免錄音誤套64KiB。"""
+    """限制 JSON 寫入；multipart 上傳由獨立的串流護欄負責。"""
     def __init__(self,app,max_bytes=65536):self.app,self.max_bytes=app,max_bytes
 
     async def __call__(self,scope,receive,send):
-        if scope['type']!='http' or not scope['path'].startswith('/api/') or scope['path']=='/api/media/recognize' or scope['method'] in ('GET','HEAD','OPTIONS'):
+        if scope['type']!='http' or not scope['path'].startswith('/api/') or is_multipart_upload(scope) or scope['method'] in ('GET','HEAD','OPTIONS'):
             return await self.app(scope,receive,send)
         from starlette.responses import JSONResponse
+        path, method = scope['path'], scope['method']
+        # 20,000 字元的 JSON 最多可能每字使用 12 bytes（跳脫後的代理對）。
+        note_write = (method == 'POST' and path == '/api/notes') or (
+            method == 'PATCH' and re.fullmatch(r'/api/notes/[^/]+', path))
+        limit = max(self.max_bytes, 256 * 1024) if note_write else self.max_bytes
         chunks=[];size=0
         while True:
             event=await receive()
             if event['type']=='http.disconnect':return
             chunk=event.get('body',b'');size+=len(chunk)
-            if size>self.max_bytes:
-                return await JSONResponse({'error':{'code':'alpha_body_too_large','message':'Alpha單次輸入超過64KiB，請縮短後重試。'}},status_code=413,headers={'Cache-Control':'no-store'})(scope,receive,send)
+            if size>limit:
+                return await JSONResponse({'error':{'code':'alpha_body_too_large','message':f'單次輸入超過 {limit // 1024} KiB，請縮短後重試。'}},status_code=413,headers={'Cache-Control':'no-store'})(scope,receive,send)
             chunks.append(chunk)
             if not event.get('more_body',False):break
         sent=False

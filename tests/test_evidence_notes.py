@@ -131,3 +131,91 @@ def test_data_survives_new_app_instance(app, client, tmp_path):  # 驗證：重�
         assert state['rewards']['total'] == 3  # 核對積分帳本符合本案例預期
         assert state['goals'][0]['actions'][0]['progress'] == '0.5'  # 斷言重建服務後仍可讀已保存資料的預期結果
         assert len(state['experiences']) == 1  # 斷言重建服務後仍可讀已保存資料的預期結果
+
+
+def test_note_edit_and_delete_preserve_formal_data(app, client):
+    _, goal = onboard(client)
+    register(client)
+    person = client.post('/api/people', json={'name': '朋友'}).json()
+    d = draft(client, goal)
+    confirmed = client.post('/api/drafts/' + d['id'] + '/confirm', json=confirm_payload(d, person_id=person['id']))
+    assert confirmed.status_code == 201, confirmed.text
+    source = confirmed.json()['experience_id']
+    created = client.post('/api/notes', json={
+        'content': '原文', 'title': '舊標題', 'kind': 'message',
+        'person_id': person['id'], 'source_experience_ids': [source],
+    })
+    assert created.status_code == 201, created.text
+    note = created.json()
+    path = '/api/notes/' + note['id']
+    before = client.get('/api/state').json()
+
+    with TestClient(app) as anonymous, TestClient(app) as other:
+        onboard(other)
+        for method, payload in [('PATCH', {'content': '其他人的修改'}), ('DELETE', None)]:
+            assert anonymous.request(method, path, json=payload).status_code == 401
+            assert other.request(method, path, json=payload).status_code == 404
+        csrf = client.headers.pop('X-CSRF-Token')
+        try:
+            for method, payload in [('PATCH', {'content': '缺少安全驗證'}), ('DELETE', None)]:
+                response = client.request(method, path, json=payload)
+                assert response.status_code == 403 and response.json()['error']['code'] == 'csrf_failed'
+        finally:
+            client.headers['X-CSRF-Token'] = csrf
+    for invalid in ('', '  \n ', '字' * 20001):
+        assert client.patch(path, json={'content': invalid}).status_code == 422
+    assert client.get('/api/state').json()['notes'] == [note]
+
+    edited = client.patch(path, json={'content': '  ' + '字' * 20000 + '  '})
+    assert edited.status_code == 200, edited.text
+    assert edited.json() == {**note, 'content': '字' * 20000}
+    edited = client.patch(path, json={'content': '  新正文  ', 'title': ' 新標題 '})
+    assert edited.status_code == 200, edited.text
+    assert edited.json() == {**note, 'content': '新正文', 'title': '新標題'}
+    assert client.get('/api/people/' + person['id'] + '/overview').json()['notes'] == [edited.json()]
+
+    assert client.delete(path).status_code == 204
+    assert client.delete(path).status_code == 404
+    with app.state.service.db.connect() as c:
+        assert c.execute('SELECT note_id FROM note_sources WHERE note_id=?', (note['id'],)).fetchone() is None
+    after = client.get('/api/state').json()
+    assert after['notes'] == []
+    for key in ('experiences', 'streak', 'goals', 'rewards', 'people'):
+        assert after[key] == before[key]
+
+
+def test_person_profile_note_mutations_are_indistinguishable_from_missing(client):
+    import json
+    from app.persons import PROFILE_TITLE
+    from legacy_profile_support import save_legacy_profile
+
+    onboard(client)
+    register(client)
+    person = client.post('/api/persons', json={'name': '人物甲', 'request_id': 'person-1'}).json()
+    saved = save_legacy_profile(client, person['id'], {
+        'request_id': 'profile-1', 'expected_profile_id': None, 'fields': {'background': '正式設定'},
+    })
+    assert saved.status_code == 200, saved.text
+    profile = saved.json()
+    with client.app.state.service.db.connect() as c:
+        original = c.execute('SELECT * FROM notes WHERE id=?', (profile['id'],)).fetchone()
+        assert original['title'] == PROFILE_TITLE
+    path = '/api/notes/' + profile['id']
+    for method, payload in [('PATCH', {'content': '覆寫設定'}), ('DELETE', None)]:
+        response = client.request(method, path, json=payload)
+        missing = client.request(method, '/api/notes/missing', json=payload)
+        assert response.status_code == missing.status_code == 404
+        assert response.json() == missing.json()
+    with client.app.state.service.db.connect() as c:
+        assert dict(c.execute('SELECT * FROM notes WHERE id=?', (profile['id'],)).fetchone()) == dict(original)
+    assert client.get('/api/persons/' + person['id']).json()['profile'] == profile
+
+    # 相同內容但無正式保存回執的舊筆記仍可編輯及刪除。
+    private = client.post('/api/notes', json={
+        'title': PROFILE_TITLE, 'person_id': person['id'],
+        'content': json.dumps(json.loads(original['content']), ensure_ascii=False),
+    })
+    assert private.status_code == 201, private.text
+    private_path = '/api/notes/' + private.json()['id']
+    assert client.patch(private_path, json={'content': '新的私人內容'}).status_code == 200
+    assert client.delete(private_path).status_code == 204

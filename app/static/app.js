@@ -99,7 +99,11 @@ async function api(path, options = {}) { // 統一送出 API、CSRF、JSON 與�
     if (error && error.name === 'AbortError') throw error;
     throw new Error('目前無法連線。請保留內容，連線恢復後再送出；尚未確認保存成功。');
   } // 顯示失敗原因，讓使用者保留內容並重試
-  const body = response.status === 204 ? null : await response.json(); // 無內容回應不解析 JSON，其他回應讀取本文
+  // Proxy 可能用 HTML 回覆 413 等錯誤，保留狀態讓表單能顯示正確原因。
+  const body = response.status === 204 ? null : await response.json().catch(error => {
+    if (response.ok) throw error;
+    return null;
+  });
   // 登出或切換後，延遲的資料回應不得寫入新畫面，也不得撤銷新身分。
   if (version !== state.sessionVersion) throw staleSessionError();
   if (!response.ok) {
@@ -322,6 +326,38 @@ function resolveNotesRoute(route) {
   history.replaceState(null, '', '#' + destination);
   return destination;
 }
+const notePrompts = [
+  ['最近卡住的事', '最近卡住的是 '],
+  ['想對某人說的話', '我想對你說 '],
+  ['還沒成形的念頭', '我有個還沒成形的念頭 '],
+];
+const noPrivateNotes = () => empty('還沒有私人筆記。');
+
+function noteCard(note, scoped) {
+  const personName = scoped ? '' : state.world.people.find(p => p.id === note.person_id)?.name;
+  const legacyStatus = {simulation:'模擬內容，非真人發言', message:'訊息草稿，尚未送出'}[note.kind];
+  const sourceCount = note.source_experience_ids.length;
+  const details = [personName, legacyStatus, sourceCount ? `引用 ${sourceCount} 筆來源` : '', time(note.created_at)];
+  const id = esc(note.id);
+  return `<article class="card note-card" data-note-id="${id}">
+    ${note.title ? `<h3>${esc(note.title)}</h3>` : ''}
+    <p class="record-content" data-note-content>${esc(note.content)}</p>
+    <p class="record-meta">${esc(details.filter(Boolean).join(' · '))}</p>
+    <div class="button-row note-actions" data-note-actions>
+      <button type="button" class="text-button" data-action="note-edit">編輯</button>
+      <button type="button" class="text-button note-delete" data-action="note-delete">刪除</button>
+    </div>
+    <form class="note-edit-form" hidden>
+      <div class="field"><label for="note-edit-${id}">編輯筆記內容</label><textarea id="note-edit-${id}" name="content" required maxlength="20000"></textarea></div>
+      <div class="button-row"><button class="primary">保存修改</button><button type="button" class="text-button" data-action="note-cancel-edit">取消</button></div>
+    </form>
+    <form class="note-delete-form" hidden>
+      <p>要永久刪除這則私人筆記嗎？</p>
+      <div class="button-row"><button class="danger">確認刪除</button><button type="button" class="text-button" data-action="note-cancel-delete">取消</button></div>
+    </form>
+    <p data-note-error class="error-message small" role="alert"></p>
+  </article>`;
+}
 function notesView(params) {
   const {people, notes} = state.world;
   const personId = params.get('person');
@@ -338,46 +374,107 @@ function notesView(params) {
     ? ([personRoute, 'persons/' + person.id].includes(backPath) ? requestedBack : personRoute)
     : 'history';
   const visibleNotes = person ? notes.filter(note => note.person_id === person.id) : notes;
-  const cards = visibleNotes.map(note => {
-    const personName = person ? '' : people.find(p => p.id === note.person_id)?.name;
-    const legacyStatus = {simulation:'模擬內容，非真人發言', message:'訊息草稿，尚未送出'}[note.kind];
-    const sourceCount = note.source_experience_ids.length;
-    const details = [personName, legacyStatus, sourceCount ? `引用 ${sourceCount} 筆來源` : '', time(note.created_at)];
-    return `<article class="card note-card">${note.title ? `<h3>${esc(note.title)}</h3>` : ''}
-      <p class="record-content">${esc(note.content)}</p><p class="record-meta">${esc(details.filter(Boolean).join(' · '))}</p></article>`;
-  }).join('');
-
-  return `<div class="narrow">
+  return `<div class="narrow private-notes">
     ${link(back, person ? '返回人物頁' : '返回紀錄', 'text-button')}
-    ${heading('私人筆記', '僅存在你的帳號內，不計入正式紀錄或連勝')}
+    ${heading('私人筆記', '不是每件事都需要有答案。有時候，先寫下來就好。')}
     <form id="note-form" class="card">
-      ${person ? `<p class="small muted">關聯人物：${esc(person.name)}</p><input type="hidden" name="person_id" value="${esc(person.id)}">` : ''}
-      <div class="field"><label for="note-content">筆記內容</label><textarea id="note-content" name="content" required maxlength="20000" placeholder="寫下想留給自己的話…"></textarea></div>
-      <button class="primary">保存私人筆記</button>
+      ${person ? `<p class="note-scope">關於〈${esc(person.name)}〉的私人筆記</p><input type="hidden" name="person_id" value="${esc(person.id)}">` : ''}
+      <div class="field"><label for="note-content">筆記內容</label><textarea id="note-content" name="content" required maxlength="20000" placeholder="想到什麼就寫下來…"></textarea></div>
+      <div class="note-prompts" role="group" aria-label="寫作靈感">${notePrompts.map(([label], index) =>
+        `<button type="button" class="secondary" data-action="note-prompt" data-prompt="${index}">${label}</button>`).join('')}</div>
+      <button class="primary" aria-describedby="note-privacy">留下這段想法</button>
+      <p id="note-privacy" class="small muted">僅存在你的帳號內，不計入正式紀錄或連勝，不會自動交給 AI。</p>
+      <p data-note-error class="error-message small" role="alert"></p>
     </form>
     <section class="space-top" aria-labelledby="saved-notes-heading">
-      <h2 id="saved-notes-heading">已保存的筆記</h2>
-      <div class="stack">${cards || empty('還沒有私人筆記。')}</div>
+      <h2 id="saved-notes-heading" tabindex="-1">已保存的筆記</h2>
+      <div id="saved-notes" class="stack">${visibleNotes.map(note => noteCard(note, !!person)).join('') || noPrivateNotes()}</div>
     </section>
   </div>`;
 }
-async function saveNote(form, fields) {
-  const content = fields.get('content').trim();
-  if (!content) throw new Error('請輸入筆記內容。');
-  const personId = fields.get('person_id');
-  const body = personId ? {content, person_id:personId} : {content};
+function updateNoteDirty() {
+  state.dirty = [...document.querySelectorAll('.private-notes textarea')].some(
+    input => !input.closest('form').hidden && input.value !== input.defaultValue);
+}
+function noteAction(action, target) {
+  if (action === 'note-prompt') {
+    const editor = $('#note-content');
+    const [, opening] = notePrompts[Number(target.dataset.prompt)];
+    const previous = notePrompts.find(([, prefix]) => editor.value.startsWith(prefix));
+    const draft = previous ? editor.value.slice(previous[1].length) : editor.value;
+    editor.value = opening + draft;
+    editor.focus();
+    editor.setSelectionRange(opening.length, opening.length);
+    updateNoteDirty();
+    return;
+  }
+
+  const card = target.closest('[data-note-id]');
+  const editing = action === 'note-edit';
+  const confirming = action === 'note-delete';
+  const editor = $('.note-edit-form textarea', card);
+  if (editing) {
+    editor.defaultValue = $('[data-note-content]', card).textContent;
+    editor.value = editor.defaultValue;
+  }
+  $('[data-note-content]', card).hidden = editing;
+  $('[data-note-actions]', card).hidden = editing || confirming;
+  $('.note-edit-form', card).hidden = !editing;
+  $('.note-delete-form', card).hidden = !confirming;
+  $('[data-note-error]', card).textContent = '';
+  if (editing) editor.focus();
+  else if (confirming) $('.note-delete-form [data-action]', card).focus();
+  else $(`[data-action="${action === 'note-cancel-edit' ? 'note-edit' : 'note-delete'}"]`, card).focus();
+  updateNoteDirty();
+}
+async function submitNote(form, fields) {
+  const card = form.closest('[data-note-id]');
+  const deleting = form.matches('.note-delete-form');
+  const alert = $('[data-note-error]', card || form);
   const editor = form.elements.content;
-  editor.readOnly = true;
+  const personId = fields.get('person_id');
+  const scoped = !!$('#note-form [name="person_id"]');
+  alert.textContent = '';
+  if (editor) editor.readOnly = true;
   try {
-    const note = await api('/notes', {method:'POST', body});
-    // 已保存的回應直接更新清單，避免另一次讀取失敗被當成保存失敗。
-    state.world.notes = [note, ...state.world.notes.filter(item => item.id !== note.id)];
+    if (deleting) {
+      const id = card.dataset.noteId;
+      await api('/notes/' + encodeURIComponent(id), {method:'DELETE'});
+      state.world.notes = state.world.notes.filter(item => item.id !== id);
+      if (!form.isConnected) return;
+      card.remove();
+      const list = $('#saved-notes');
+      if (!list.childElementCount) list.innerHTML = noPrivateNotes();
+      $('#saved-notes-heading').focus({preventScroll:true});
+      toast('私人筆記已刪除。');
+      return;
+    }
+    const content = fields.get('content').trim();
+    if (!content) throw new Error('請輸入筆記內容。');
+    const body = personId ? {content, person_id:personId} : {content};
+    const note = card ? await api('/notes/' + encodeURIComponent(card.dataset.noteId), {method:'PATCH', body})
+                      : await api('/notes', {method:'POST', body});
+    state.world.notes = card ? state.world.notes.map(item => item.id === note.id ? note : item)
+                             : [note, ...state.world.notes];
     if (!form.isConnected) return;
-    state.dirty = false;
-    await render();
+    // 只更新寫入成功的卡片，保留其他正在編輯的內容。
+    if (card) {
+      card.outerHTML = noteCard(note, scoped);
+      $(`[data-note-id="${CSS.escape(note.id)}"] [data-action="note-edit"]`).focus({preventScroll:true});
+    } else {
+      form.reset();
+      const list = $('#saved-notes');
+      if (!list.querySelector('[data-note-id]')) list.replaceChildren();
+      list.insertAdjacentHTML('afterbegin', noteCard(note, scoped));
+    }
     toast('私人筆記已保存。');
+  } catch (error) {
+    if (error.staleSession) return;
+    if (form.isConnected) alert.textContent = ExperienceValidation.apiMessage(error);
+    else if (error.status === 401) showError(error);
   } finally {
-    editor.readOnly = false;
+    if (editor) editor.readOnly = false;
+    if (location.hash.startsWith('#private-notes') && $('.private-notes')) updateNoteDirty();
   }
 }
 async function goalView(goalId,options) { return GoalsUI.detail(goalId, options.localGoalEdit, options.knownGoal); } // 目標與回顧使用同一份正式資料。
@@ -753,7 +850,12 @@ document.addEventListener('click', event => { // 監聽點擊
     navigate(anchor.hash.slice(1));
   } // 切頁開始前鎖住舊表單，避免非同步載入時遺失輸入
 }, true); // 結束目前回呼、區塊或模組定義
-document.addEventListener('input', event => { if (event.target.closest('#app form:not([data-search])')) state.dirty = !event.target.closest('#goal-form,#start-form'); }); // 監聽輸入，標記未保存修改
+document.addEventListener('input', event => {
+  if (event.target.closest('.private-notes')) updateNoteDirty();
+  else if (event.target.closest('#app form:not([data-search])') && !event.target.closest('#upload-form')) {
+    state.dirty = !event.target.closest('#goal-form,#start-form');
+  }
+}); // 監聽輸入，標記未保存修改
 document.addEventListener('change', async event => { // 監聽欄位變更
   const taskControl = event.target.dataset.task ? event.target : null;
   const release = busyControl(taskControl);
@@ -894,6 +996,7 @@ document.addEventListener('click', async event => { // 監聽點擊
   if (['login-dialog','edit-profile','account-private-notes'].includes(action) && target.matches('a')) event.preventDefault();
   const release = busyControl(target, action === 'guest' ? '正在準備…' : undefined);
   try { // 包住可能失敗的讀寫並交由錯誤分支處理
+    if (action?.startsWith('note-')) {noteAction(action, target);return;}
     if(action==='logout-retry'){await revokeSession();return;}
     if(action==='entry-retry'){await retryPublicEntry();return;}
     if(action?.startsWith('entry-')){publicEntryView(action.slice(6));return;}
@@ -981,7 +1084,7 @@ document.addEventListener('submit', async event => { // 監聽表單提交
   if (pendingForms.has(form)) return;
   pendingForms.add(form);
   const submitter = event.submitter || form.querySelector('button:not([type]), [type="submit"]');
-  const release = busyControl(submitter);
+  const release = busyControl(submitter, form.id === 'upload-form' ? '處理照片中…' : undefined);
   const buttons = [...form.querySelectorAll('button')].filter(button => button !== submitter && !button.disabled);
   buttons.forEach(button => button.disabled = true);
   if (!logoutOwner) $('#notice').replaceChildren(); // 取得觸發提交的按鈕並暫停重複提交
@@ -1028,8 +1131,7 @@ document.addEventListener('submit', async event => { // 監聽表單提交
         throw error; // 執行「處理submit事件與對應的介面狀態」的目前處理步驟
       } // 結束目前回呼、區塊或模組定義
     } // 結束目前回呼、區塊或模組定義
-    if (form.id === 'note-form') await saveNote(form, f);
-    if (form.id === 'upload-form') {await api('/goals/' + form.dataset.goal + '/evidence',{method:'POST',body:f}); await refreshKeepingForm(); toast('佐證已上傳並可回讀。');} // 等待伺服器完成讀取或保存，再進入下一步
+    if (form.id === 'note-form' || form.matches('.note-edit-form,.note-delete-form')) await submitNote(form, f);
     if (form.id === 'complete-form') { // 依目前選項或狀態進入對應處理分支
       const goal = await api('/goals/' + form.dataset.goal); // 等待伺服器完成讀取或保存，再進入下一步
       const body = {expected_revision:GoalsUI.completion()?.revision,evidence_ids:(GoalsUI.completion()?.evidence||goal.evidence).map(e => e.id),confirmed:f.get('confirmed') === 'on',reflection:f.get('reflection') || ''}; // 組合使用者明確提供的 API 提交內容

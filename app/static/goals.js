@@ -89,8 +89,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     if(mode&&mode!=='end') return header+reviewEditor(goal); // 延長時直接操作三個習慣。
     const controls=current?`<section class="card"><h2>${goal.status==='awaiting_review'?'這次挑戰到期了，先回顧一下。':goal.status==='needs_setup'?'先補齊舊目標設定。':'依照自己的節奏前進。'}</h2><p>到期與提前結束都不扣分；你的真實投入會保留。</p><div class="button-row">${goal.status==='needs_setup'?'<button type="button" class="primary" data-gj="setup">補齊目標設定</button>':`<button type="button" class="secondary" data-gj="extend">延長挑戰</button>`}<button type="button" class="secondary" data-gj="focus-complete">確認完成成果</button><button type="button" class="text-button" data-gj="end">結束這次挑戰</button></div>${mode==='end'?'<form id="goal-end-form" class="space-top"><div class="field"><label for="end-reflection">留下這次的回顧（選填）</label><textarea id="end-reflection" name="reflection" maxlength="4000"></textarea></div><label class="check-line"><input type="checkbox" id="goal-end-confirmed" name="confirmed" required>確認結束；保留歷史投入，這次不再恢復。</label><div class="button-row"><button class="primary">確認結束並收藏</button><button type="button" class="secondary" data-gj="cancel-review">繼續挑戰</button></div></form>':''}</section>`:''; // 明確確認避免誤結束。
     const completed=goal.status==='completed',ended=goal.status==='ended'; // 歷史分別呈現。
-    const sources=`<div class="photo-grid">${goal.evidence.map(e=>`<a href="/api/evidence/${esc(e.id)}" target="_blank" rel="noopener"><img src="/api/evidence/${esc(e.id)}" alt="${esc(e.filename)}">${esc(e.filename)}</a>`).join('')}</div>`; // 真實佐證仍受後端權限保護。
-    const completion=`<section class="card" id="goal-completion" tabindex="-1"><h2>${completed?'這段成果，已經收藏。':ended?'這段挑戰，已經收藏。':'我已達成成果'}</h2>${sources}${current?`<p>上傳相關佐證，再由你確認是否達標。</p><form id="upload-form" data-goal="${esc(id)}"><div class="field"><label for="evidence-file">拍攝或選擇圖片</label><input id="evidence-file" name="file" type="file" accept="image/png,image/jpeg" required></div><button class="secondary">上傳佐證</button></form><form id="complete-form" class="space-top" data-goal="${esc(id)}"><div class="field"><label for="reflection">完成感想（選填）</label><textarea id="reflection" name="reflection" maxlength="4000"></textarea></div><label class="check-line"><input type="checkbox" name="confirmed" required>我已檢視佐證，確認終極成果已達成。</label><button class="primary" ${goal.evidence.length?'':'disabled'}>確認完成並收藏成果</button></form>`:`<p>${esc(goal.reflection||'每一段投入，都值得留下。')}</p><p>${completed?'確認完成於 '+esc(time(goal.completed_at)):'結束於 '+esc(time(goal.ended_at))}</p>${link('goals','返回目標旅程','secondary')}${state.world.goals.some(open)?'':link('goal-new','種下下一個目標 →','primary')}`}</section>`; // 不新增恢復歷史功能。
+    const completion=`<section class="card" id="goal-completion" tabindex="-1"><h2>${completed?'這段成果，已經收藏。':ended?'這段挑戰，已經收藏。':'我已達成成果'}</h2><div class="photo-grid">${goal.evidence.map(evidencePreview).join('')}</div>${current?`<p>上傳相關佐證，再由你確認是否達標。</p><form id="upload-form" data-goal="${esc(id)}"><div class="field"><label for="evidence-file">拍攝或選擇圖片</label><input id="evidence-file" name="file" type="file" accept="image/*" required></div><button class="secondary">上傳佐證</button><p id="evidence-status" class="small" role="status">${goal.evidence.length ? '已上傳佐證，可點選照片查看。' : ''}</p><p id="evidence-error" class="error-message small" role="alert"></p></form><form id="complete-form" class="space-top" data-goal="${esc(id)}"><div class="field"><label for="reflection">完成感想（選填）</label><textarea id="reflection" name="reflection" maxlength="4000"></textarea></div><label class="check-line"><input type="checkbox" name="confirmed" required>我已檢視佐證，確認終極成果已達成。</label><button class="primary" ${goal.evidence.length?'':'disabled'}>確認完成並收藏成果</button></form>`:`<p>${esc(goal.reflection||'每一段投入，都值得留下。')}</p><p>${completed?'確認完成於 '+esc(time(goal.completed_at)):'結束於 '+esc(time(goal.ended_at))}</p>${link('goals','返回目標旅程','secondary')}${state.world.goals.some(open)?'':link('goal-new','種下下一個目標 →','primary')}`}</section>`; // 不新增恢復歷史功能。
     const pendingHTML=pending.length?`<section class="card"><h2>待處理與未採計貢獻</h2><p class="small muted">經歷已保存。只有延長後逐筆核對才更新進度，不再次發獎。</p>${pending.map(p=>`<article class="gj-summary-item"><h3>${esc(p.title)}</h3><p>${esc(time(p.occurred_at))} · ${esc(p.summary)}</p><p>${p.status==='accepted'?'已採計 '+esc(p.accepted_quantity):p.status==='unapplied'?'未採計':'等待回顧'} · 原填 ${esc(p.quantity)} ${esc(p.unit)}</p>${goal.status==='active'&&p.status==='pending'?`<form class="pending-accept-form" data-pending="${esc(p.id)}"><label>核對採計量<input type="number" name="quantity" min="0.000001" max="1000000000000" step="0.000001" value="${esc(p.quantity)}" required></label><label class="check-line"><input type="checkbox" name="confirmed" required>我已核對這段經歷與數量。</label><button class="secondary">確認採計這筆貢獻</button></form>`:''}</article>`).join('')}</section>`:''; // 一筆來源一個明確確認。
     const schedules='<details class="card" id="gd-schedule"><summary>排程與用量版本</summary><p>請展開上方各習慣的「查看日期與用量」，逐月檢視；修改安排請使用「調整未來安排」。查看不會更新投入。</p></details>';
     const vm=await DashboardUI.load(id);
@@ -101,7 +100,50 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     const world = state.world;
     if (world) world.goals = [goal, ...world.goals.filter(item => item.id !== goal.id)];
   }
+  function evidencePreview(evidence) {
+    const url = '/api/evidence/' + encodeURIComponent(evidence.id);
+    return `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(evidence.filename)}">${esc(evidence.filename)}</a>`;
+  }
+  async function uploadEvidence(form) {
+    const input = form.elements.file;
+    const status = $('#evidence-status', form), alert = $('#evidence-error', form);
+    const submitter = $('button', form);
+    const session = state.sessionVersion, generation = state.renderGeneration;
+    const current = () => form.isConnected && session === state.sessionVersion && generation === state.renderGeneration;
+    input.disabled = true;
+    alert.textContent = '';
+    status.textContent = '正在處理照片…';
+    try {
+      const photo = await MediaUI.preparePhoto(input.files[0], state.world.policy.max_upload_bytes);
+      if (!current()) return;
+      const body = new FormData();
+      body.append('file', photo);
+      submitter.dataset.busyLabel = '上傳中…';
+      status.textContent = '正在上傳佐證…';
+      const evidence = await api('/goals/' + encodeURIComponent(form.dataset.goal) + '/evidence', {method:'POST', body});
+      if (!current()) return;
+      // 直接呈現伺服器回傳的佐證，避免重新載入整頁並覆蓋完成感想。
+      if (!viewed.evidence.some(item => item.id === evidence.id)) {
+        viewed.evidence.push(evidence);
+        $('.photo-grid', form.parentElement).insertAdjacentHTML('beforeend', evidencePreview(evidence));
+      }
+      $('#complete-form button').disabled = false;
+      input.value = '';
+      status.textContent = '佐證已上傳，可點選照片查看。';
+    } catch(error) {
+      if (error.staleSession) return;
+      const message = MediaUI.photoUploadError(error.status) ||
+        (error instanceof SyntaxError ? '暫時無法確認照片是否已上傳，請再試一次。' : error.message);
+      if (current()) {
+        status.textContent = '';
+        alert.textContent = message;
+      } else if (error.status === 401 && state.sessionVersion !== session) {
+        showError(error);
+      }
+    } finally {input.disabled = false;}
+  }
   async function submit(form) { // 接入 App 共用提交與錯誤處理。
+    if(form.id==='upload-form') {await uploadEvidence(form);return true;}
     if(form.id==='goal-form') { // 只在最後一步正式建立。
       capture(form);const d=load(); // 保存本次輸入。
       if(d.step<5) { // 前五步只做本機驗證。

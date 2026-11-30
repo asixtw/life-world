@@ -80,10 +80,14 @@
 | POST | `/drafts/{id}/confirm` | 人工確認，一次提交經歷／貢獻／任務／積分 |
 | POST | `/people` | 建立人物，需 registered |
 | PATCH | `/tasks/{id}` | 勾選待辦，不增加貢獻或積分 |
-| POST | `/goals/{id}/evidence` | multipart 圖片上傳，欄位 `file` |
+| POST | `/goals/{id}/evidence` | multipart 欄位 `file`，接受 PNG／JPEG，成功回 201 及佐證資料 |
 | GET | `/evidence/{id}` | 通過 owner 驗證的圖片內容 |
 | POST | `/goals/{id}/complete` | 引用證據並明確手動確認成果 |
 | POST | `/notes` | 保存私人筆記，最簡輸入 `{ "content": "正文" }` |
+| PATCH | `/notes/{note_id}` | 更新正文與選填標題，成功回 200 及更新後的筆記 |
+| DELETE | `/notes/{note_id}` | 同一交易刪除私人筆記及其來源關聯，成功回 204 |
+
+目標佐證上限沿用 `DemoPolicy.max_upload_bytes`（預設 5 MiB），multipart 請求額外容許 64 KiB 包裝開銷，並限制已知長度及串流總量。Public Alpha 的佐證與辨識採用各自的 multipart 上限。瀏覽器傳送長邊最多 1,600 px、最多 500 KiB 的 JPEG。經歷辨識沿用 `/api/media/capabilities` 的服務上限。
 
 ## 認證
 
@@ -139,6 +143,8 @@ Cookie `lw_session` 為 HttpOnly。先呼叫 guest 或 login，再以回傳 `csr
 經歷 Confirm 增加 interaction_type（預設 unknown）、interaction_event_id（關聯同一次互動）、person_updates（只有 selected=true 才更新的四維度候選）。人物資訊、互動、經歷與積分共用交易及 owner 驗證；舊請求的預設欄位不改動原去重指紋。
 
 `POST /api/notes` 的 `content` 為 1–20000 字的非空白正文，可選填 `person_id`。省略 `kind` 時沿用既有 `preparation` 分類，省略 `title` 時保存為空字串。舊呼叫仍可提供 `kind`、`title` 和 `source_experience_ids`，後端驗證人物與來源權限。`GET /api/state` 的 `notes` 包含目前帳號的全部私人筆記，人物總覽中的 `notes` 只列該人物。正式人物設定仍以既有回執識別。保存筆記不呼叫經歷確認或記帳。
+
+`PATCH /api/notes/{note_id}` 必須提供去除首尾空白後為 1–20,000 字元的 `content`。可提供最多 160 字元的 `title`，省略則保留原值，空字串則清除標題。Public Alpha 的筆記新增與編輯 JSON 請求上限為 256 KiB，容納多位元組字元及 JSON 跳脫。`PATCH` 與 `DELETE` 都需要有效 session 和 CSRF，其他帳號、找不到的筆記及有正式人物設定回執的版本一律回相同的 404。刪除筆記只移除其來源關聯，保留來源經歷。
 
 ## Goal Dashboard（2026-11-03）
 

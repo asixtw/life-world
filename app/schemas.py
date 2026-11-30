@@ -617,12 +617,16 @@ class Complete(Model):  # 附佐證與人工確認的目標完成輸入
         return values  # 回傳已通過檢查的值
 
 
-class NoteCreate(Model):  # 私人筆記與引用來源輸入
+class NoteEdit(Model):
+    """正文必填，未送標題時保留舊值，空字串可清除標題。"""
+    content: str = Field(min_length=1, max_length=20000)
+    title: str = Field(default='', max_length=160)
+
+
+class NoteCreate(NoteEdit):  # 私人筆記與引用來源輸入
     person_id: Optional[str] = None
     # 沿用既有分類與非 NULL 標題欄位，讓只送正文的新筆記可直接存入原表。
     kind: Literal['preparation', 'simulation', 'message'] = 'preparation'
-    title: str = Field(default='', max_length=160)
-    content: str = Field(min_length=1, max_length=20000)  # 設定私人筆記內容的型別、預設值與輸入限制
     source_experience_ids: List[str] = Field(default_factory=list, max_length=30)  # 設定引用的已確認經歷識別碼清單的型別、預設值與輸入限制
 
 

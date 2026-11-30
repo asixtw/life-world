@@ -389,6 +389,48 @@ legend{
 .note-card h3{
   overflow-wrap:anywhere
 }
+.private-notes .heading {
+  margin-bottom: 16px;
+}
+.private-notes [hidden] {
+  display: none;
+}
+.note-scope {
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+#note-content {
+  min-height: 100px;
+}
+.note-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.note-prompts button {
+  border-radius: 999px;
+  min-height: 44px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.note-actions button {
+  min-height: 44px;
+}
+.note-actions .note-delete {
+  color: #8a4036;
+}
+#note-privacy {
+  margin: 10px 0 0;
+}
+#evidence-error:empty, #evidence-status:empty, [data-note-error]:empty {
+  margin: 0;
+}
+.photo-grid:empty {
+  display: none;
+}
 .calendar-grid{
   display:grid;grid-template-columns:repeat(7,1fr);gap:5px
 } /* 設定目前 28 日排程預覽的外觀、狀態或排列 */

@@ -477,12 +477,17 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
             self._remember(c, owner, op, data.request_id, fingerprint, result)
             return result
 
+    @staticmethod
+    def _note_with_sources(c, note):
+        sources = c.execute('SELECT experience_id FROM note_sources WHERE note_id=?', (note['id'],))
+        return dict(note, source_experience_ids=[source[0] for source in sources])
+
     def _notes(self, c, owner, person_id=None):  # 列出私人筆記及其引用來源
         rows = c.execute('SELECT * FROM notes WHERE owner_id=?' + (' AND person_id=?' if person_id else '') + ' ORDER BY created_at DESC,id',
                          (owner, person_id) if person_id else (owner,)).fetchall()  # 執行目前交易中的參數化查詢
         receipts = profile_receipts(c, owner)
         rows = [r for r in rows if not is_profile_note(r, receipts)]  # 只排除有正式回執的人物設定；同格式的私人筆記照常顯示
-        return [dict(r, source_experience_ids=[s[0] for s in c.execute('SELECT experience_id FROM note_sources WHERE note_id=?', (r['id'],))]) for r in rows]  # 查詢私人筆記引用來源；值以參數傳入
+        return [self._note_with_sources(c, row) for row in rows]
 
     def person_overview(self, owner, person_id):  # 組合人物三分頁需要的事實、來源與互動資料
         with self.db.connect() as c:  # 在同一讀取交易取得一致資料

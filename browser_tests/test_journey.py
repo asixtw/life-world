@@ -11,7 +11,8 @@ from playwright.sync_api import sync_playwright, expect  # 以實際 Chromium �
 
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNkaGBgYGBgYmBgYGBgAAAGKgCE5tEtPAAAAABJRU5ErkJggg==')  # 準備供上傳驗收使用的有效虛構圖片
 BASE = os.environ.get('LIFEWORLD_TEST_URL', 'http://127.0.0.1:8001')  # 透過實際測試用戶端操作 API 並保留回應
-ARTIFACTS = Path(__file__).resolve().parent.parent / 'docs' / 'artifacts' / 'goals' / 'regression'  # 準備手機與桌面驗收截圖的輸出目錄
+ARTIFACTS = Path(os.environ.get('LIFEWORLD_JOURNEY_ARTIFACTS') or
+                 Path(__file__).resolve().parents[1] / 'docs/artifacts/goals/regression')
 
 
 def server_identity(page, base=BASE):
@@ -186,9 +187,9 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     expect(page.get_by_role('heading', name='這段成果，已經收藏。')).to_be_visible()  # 等待並核對目前畫面狀態
     page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()  # 依使用者動線點擊畫面入口
     page.get_by_role('link', name='私人筆記', exact=True).click()
-    expect(page.get_by_text('僅存在你的帳號內，不計入正式紀錄或連勝', exact=True)).to_be_visible()
-    page.get_by_label('筆記內容').fill('下次見面前，想先整理自己的想法。')
-    page.get_by_role('button', name='保存私人筆記').click()  # 依使用者動線點擊畫面入口
+    expect(page.get_by_text('僅存在你的帳號內，不計入正式紀錄或連勝，不會自動交給 AI。', exact=True)).to_be_visible()
+    page.get_by_label('筆記內容', exact=True).fill('下次見面前，想先整理自己的想法。')
+    page.get_by_role('button', name='留下這段想法').click()  # 依使用者動線點擊畫面入口
     expect(page.locator('.note-card')).to_contain_text('下次見面前，想先整理自己的想法。')
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == 1  # 核對積分帳本符合本案例預期
     page.locator('#nav').get_by_role('link', name='世界', exact=True).click()  # 依使用者動線點擊畫面入口
