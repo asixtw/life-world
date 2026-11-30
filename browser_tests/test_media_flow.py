@@ -1,6 +1,7 @@
 """在隔離帳號驗證真實 App 的素材流程；辨識回應明確使用測試替身。"""
 from datetime import date, timedelta
 from pathlib import Path
+import json
 import os
 import pytest
 from playwright.sync_api import expect
@@ -117,8 +118,7 @@ def test_permission_denial_and_cancel_preserve_text(page):
     });""")
     prepare(page)
     page.locator('#raw-text').fill('拒絕權限也不能消失')
-    if page.get_by_role('tab',name='語音',exact=True).count():page.get_by_role('tab',name='語音',exact=True).click()
-    else:page.locator('.media-recorder > summary').click()
+    page.get_by_role('tab',name='語音',exact=True).click()
     page.get_by_role('button', name='開始錄音', exact=True).click()
     expect(page.locator('#recorder-status')).to_contain_text('未取得麥克風權限')
     expect(page.locator('#raw-text')).to_have_value('拒絕權限也不能消失')
@@ -141,8 +141,7 @@ def test_recorder_stops_tracks_and_never_uploads_automatically(page, no_ai_base)
     prepare(page, no_ai_base)
     calls = []
     page.on('request', lambda req: calls.append(req.url) if '/api/media/recognize' in req.url else None)
-    if page.get_by_role('tab',name='語音',exact=True).count():page.get_by_role('tab',name='語音',exact=True).click()
-    else:page.locator('.media-recorder > summary').click()
+    page.get_by_role('tab',name='語音',exact=True).click()
     page.get_by_role('button', name='開始錄音', exact=True).click()
     expect(page.locator('#recorder-status')).to_contain_text('錄音中')
     page.get_by_role('button', name='停止錄音', exact=True).click()
@@ -154,6 +153,71 @@ def test_recorder_stops_tracks_and_never_uploads_automatically(page, no_ai_base)
     page.get_by_role('button', name='上傳並轉文字', exact=True).click()
     expect(page.locator('.media-error')).to_contain_text('尚未設定辨識服務')
     expect(page.locator('audio')).to_have_count(1)
+
+
+@pytest.mark.parametrize('platform,user_agent,hint', [
+    ('ios', 'Mozilla/5.0 (iPhone) Version/17.6 Mobile Safari/604.1', '「語音備忘錄」'),
+    ('android', 'Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36', 'Recordings／語音錄製'),
+    ('desktop', 'Mozilla/5.0 (Windows NT 10.0) Chrome/126.0 Safari/537.36', '可拖曳或選取 .m4a、.mp3、.wav'),
+])
+def test_voice_tab_shows_recording_before_device_specific_import(page, platform, user_agent, hint):
+    page.add_init_script(f'Object.defineProperty(navigator, "userAgent", {{value: {json.dumps(user_agent)}}})')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    prepare(page)
+    page.get_by_role('tab', name='語音', exact=True).click()
+    start = page.get_by_role('button', name='開始錄音', exact=True)
+    importer = page.get_by_label('匯入現有音檔', exact=True)
+    expect(start).to_be_visible()
+    expect(start).to_have_class('primary')
+    expect(importer).to_have_attribute('aria-describedby', 'voice-import-hint')
+    expect(page.locator('#voice-import-hint')).to_contain_text(hint)
+    start_box, import_box = start.bounding_box(), importer.bounding_box()
+    assert start_box['height'] >= 44 and start_box['y'] + start_box['height'] < import_box['y']
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    if platform == 'ios' and (path := os.environ.get('LIFEWORLD_VOICE_SCREENSHOT')):
+        page.evaluate('document.fonts.ready')
+        page.screenshot(path=path, animations='disabled')
+    if platform == 'desktop':
+        target = page.locator('[data-voice-drop]')
+        target.evaluate('''el => {
+          const dt = new DataTransfer();
+          // 選檔器可能只提供副檔名，驗證該情況仍保留本機素材。
+          dt.items.add(new File(['RIFF-test-WAVE'], '匯入測試.wav'));
+          el.dispatchEvent(new DragEvent('drop', {bubbles: true, cancelable: true, dataTransfer: dt}));
+        }''')
+        expect(page.locator('.media-item')).to_contain_text('匯入測試.wav')
+        expect(page.locator('.media-item')).to_contain_text('audio/wav')
+
+
+@pytest.mark.parametrize('next_tab', ['文字', '拍照／影像'])
+def test_recorder_releases_tracks_when_leaving_voice(page, next_tab):
+    page.add_init_script("""window.stoppedTracks=0;
+      Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>({getTracks:()=>[{stop(){window.stoppedTracks++}}]})});
+      window.MediaRecorder=class extends EventTarget {
+        static isTypeSupported(){return true}
+        constructor(){super();this.mimeType='audio/webm'}
+        start(){this.state='recording'}
+        stop(){
+          this.state='inactive';
+          queueMicrotask(()=>{
+            this.dispatchEvent(new MessageEvent('dataavailable',{data:new Blob(['test'],{type:'audio/webm'})}));
+            this.dispatchEvent(new Event('stop'));
+          });
+        }
+      };""")
+    prepare(page)
+    calls = []
+    page.on('request', lambda req: calls.append(req.url) if '/api/media/recognize' in req.url else None)
+    voice = page.get_by_role('tab', name='語音', exact=True)
+    voice.click()
+    page.get_by_role('button', name='開始錄音', exact=True).click()
+    expect(page.locator('#recorder-status')).to_have_text('錄音中')
+    page.get_by_role('tab', name=next_tab, exact=True).click()
+    assert page.evaluate('window.stoppedTracks') == 1
+    voice.click()
+    expect(page.get_by_role('button', name='開始錄音', exact=True)).to_be_enabled()
+    expect(page.get_by_role('button', name='上傳並轉文字', exact=True)).to_be_visible()
+    assert calls == []
 
 
 def test_month_week_switch_keeps_dates_and_real_period(page):
@@ -256,18 +320,23 @@ def test_concurrent_manual_edits_survive_recognition_response(page):
     expect(page.locator('.media-item .raw-source')).to_contain_text('供應商原始候選')
 
 
-def test_cancel_pending_permission_releases_late_microphone(page):
+@pytest.mark.parametrize('leave_tab', [False, True])
+def test_cancel_pending_permission_releases_late_microphone(page, leave_tab):
     page.add_init_script("""window.released=0;
       Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>new Promise(resolve=>{
         window.allowMicrophone=()=>resolve({getTracks:()=>[{stop(){window.released++}}]});
       })});""")
     prepare(page)
-    if page.get_by_role('tab',name='語音',exact=True).count():page.get_by_role('tab',name='語音',exact=True).click()
-    else:page.locator('.media-recorder > summary').click()
+    page.get_by_role('tab',name='語音',exact=True).click()
     page.get_by_role('button', name='開始錄音', exact=True).click()
     expect(page.locator('#recorder-status')).to_contain_text('等待麥克風權限')
-    page.get_by_role('button', name='取消錄音', exact=True).click()
+    if leave_tab:
+        page.get_by_role('tab', name='文字', exact=True).click()
+    else:
+        page.get_by_role('button', name='取消錄音', exact=True).click()
     page.evaluate('window.allowMicrophone()')
+    if leave_tab:
+        page.get_by_role('tab', name='語音', exact=True).click()
     expect(page.locator('#recorder-status')).to_contain_text('已取消')
     assert page.evaluate('window.released') == 1
     expect(page.locator('.media-item')).to_have_count(0)

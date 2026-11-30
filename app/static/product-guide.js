@@ -38,7 +38,7 @@ const ProductGuideUI = (() => {
     ['world','讓努力留下回應','真實投入經過確認後，才依既有規則更新進度、任務及獎勵。','Lumi 與世界陪你回望成長。教學不額外發獎、不建立完成紀錄，也不會替你確認成果。']
   ];
   function tutorial(){
-    return `<div class="guide-tutorial narrow"><p class="eyebrow">使用教學 · 隨時可以重看</p><h1 tabindex="-1">照自己的步調，認識 Life World</h1><p>先看一個容易理解的閱讀示例，再回到你的真實操作。這裡不會建立任何示例資料。</p>${topics.map(([id,title,copy,detail],i)=>`<article class="card"><h2>${i+1}. ${title}</h2><p>${copy}</p><details><summary>看看怎麼做</summary><p>${detail}</p></details></article>`).join('')}<div class="card"><h2>把世界放在手邊</h2><p>了解產品之後，再依需要加入主畫面；它不是 App Store 安裝，也不代表離線可用。</p><button type="button" class="secondary" data-pwa-open>加到手機主畫面</button></div><div class="button-row"><button type="button" class="primary" data-guide-start>回到操作，邊做邊看</button><button type="button" class="secondary" data-guide-return>返回產品</button><button type="button" class="text-button" data-guide-open="intro">重看三幕介紹</button></div><details class="space-top"><summary>關於這份教學</summary><p>產品介紹記在這台裝置；操作提示則分別記在各帳號的此瀏覽器。換裝置可重看；無法儲存偏好也能正常使用。</p><a href="/intro/v05/">重播原版完整 v05 動畫介紹</a></details></div>`;
+    return `<div class="guide-tutorial narrow"><p class="eyebrow">使用教學 · 隨時可以重看</p><h1 tabindex="-1">照自己的步調，認識 Life World</h1><p>先看一個容易理解的閱讀示例，再回到你的真實操作。這裡不會建立任何示例資料。</p>${topics.map(([id,title,copy,detail],i)=>`<article class="card"><h2>${i+1}. ${title}</h2><p>${copy}</p><details><summary>看看怎麼做</summary><p>${detail}</p></details></article>`).join('')}<div class="card"><h2>把世界放在手邊</h2><p>依你的裝置查看安裝步驟。</p><button type="button" class="secondary" data-pwa-open>加到主畫面</button></div><div class="button-row"><button type="button" class="primary" data-guide-start>回到操作，邊做邊看</button><button type="button" class="secondary" data-guide-return>返回產品</button><button type="button" class="text-button" data-guide-open="intro">重看三幕介紹</button></div><details class="space-top"><summary>關於這份教學</summary><p>產品介紹記在這台裝置；操作提示則分別記在各帳號的此瀏覽器。換裝置可重看；無法儲存偏好也能正常使用。</p><a href="/intro/v05/">重播原版完整 v05 動畫介紹</a></details></div>`;
   }
   function mount(path){
     const pref=preference(),me=c.state.me;
@@ -64,7 +64,7 @@ const ProductGuideUI = (() => {
   function offerInstall(){
     if(!c.state.me||document.querySelector('[data-pwa-nudge]'))return;
     const card=document.createElement('aside');card.className='callout guide-install';card.dataset.pwaNudge='';
-    card.innerHTML='<strong>這一步已經留下，讓世界更順手。</strong><p>想從手機主畫面開啟嗎？'+(c.state.me.status==='guest'?'你仍是訪客，請先確認帳號選單是否能保存世界。切換瀏覽器不會自動轉移資料。':'加入後仍需要網路，可能需要重新登入。')+'</p><div class="button-row"><button type="button" class="secondary" data-pwa-open>加到主畫面</button><button type="button" class="text-button" data-pwa-later>稍後再說</button></div>';
+    card.innerHTML='<strong>這一步已經留下，讓世界更順手。</strong><p>想把 Life World 放在手邊嗎？'+(c.state.me.status==='guest'?'你仍是訪客，請先確認帳號選單是否能保存世界。切換瀏覽器不會自動轉移資料。':'加入後仍需要網路，可能需要重新登入。')+'</p><div class="button-row"><button type="button" class="secondary" data-pwa-open>加到主畫面</button><button type="button" class="text-button" data-pwa-later>稍後再說</button></div>';
     document.querySelector('#app').append(card);
   }
   function confirmed(){change({installOffer:true});}

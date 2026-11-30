@@ -30,18 +30,34 @@ window.MomentUI=(()=>{
     const tab=form.elements.moment_input_tab?.value||'text',media=form.querySelector('#media-panel');
     form.querySelector('[data-moment-text]').hidden=tab!=='text';
     form.querySelectorAll('[data-moment-tab]').forEach(n=>{const on=n.dataset.momentTab===tab;n.setAttribute('aria-selected',String(on));n.tabIndex=on?0:-1;});
+    const previousTab=media?.dataset.mediaTab;
     if(media){
-      media.hidden=tab==='text';media.id='media-panel';media.setAttribute('aria-labelledby','moment-tab-'+tab);media.setAttribute('aria-label',tab==='audio'?'語音素材':'拍照與影像素材');
-      media.querySelectorAll('[data-media-file]').forEach(n=>{n.closest('label').hidden=(n.dataset.mediaFile==='audio')!==(tab==='audio');});
+      media.dataset.mediaTab=tab;
+      media.hidden=tab==='text';media.setAttribute('aria-labelledby','moment-tab-'+tab);media.setAttribute('aria-label',tab==='audio'?'語音素材':'拍照與影像素材');
+      media.querySelectorAll('[data-voice-only]').forEach(n=>n.hidden=tab!=='audio');
+      media.querySelectorAll('[data-photo-only]').forEach(n=>n.hidden=tab==='audio');
       media.querySelectorAll('[data-media-kind]').forEach(n=>n.hidden=(n.dataset.mediaKind==='audio')!==(tab==='audio'));
-      const recorder=media.querySelector('.media-recorder');if(recorder){recorder.hidden=tab!=='audio';if(tab==='audio')recorder.open=true;}
-      // 長篇技術限制收合；保留原生媒體實作與每項素材的校對入口。
+      // 說明在語音頁籤排到最後，鍵盤巡覽與畫面順序一致。
       const panel=media.querySelector('.media-panel');
-      if(panel&&!panel.querySelector('[data-moment-media-policy]')){
-        const policy=[...panel.children].filter(n=>n.tagName==='P'&&n.id!=='media-storage').pop();
-        if(policy){const d=document.createElement('details');d.dataset.momentMediaPolicy='true';d.innerHTML='<summary>素材保留與容量說明</summary>';policy.before(d);d.append(policy);}
+      const unwrapped=panel?.querySelector(':scope > [data-media-policy]');
+      if(unwrapped){
+        const details=document.createElement('details');
+        details.dataset.momentMediaPolicy='true';
+        details.innerHTML='<summary>素材保留與容量說明</summary>';
+        unwrapped.before(details);details.append(unwrapped);
+      }
+      if(panel&&(unwrapped||previousTab!==tab)){
+        const storage=panel.querySelector('#media-storage'),policy=panel.querySelector('[data-moment-media-policy]');
+        if(tab==='audio')panel.append(storage,policy);
+        else{
+          const items=panel.querySelector('.media-items');
+          (panel.querySelector('.media-inputs')||items).before(storage);
+          items.before(policy);
+        }
       }
     }
+    // 先切換面板狀態，錄音停止後重繪時才不會重複停止。
+    if(previousTab==='audio'&&tab!=='audio')MediaUI.stopRecording();
     const text=form.elements.raw_text.value,items=[...(media?.querySelectorAll('[data-media-kind]')||[])];
     form.querySelector('[data-moment-sources]').textContent=`文字 · ${text.trim()?text.length+' 字':'尚未輸入'}${items.length?' · 影像 '+items.filter(n=>n.dataset.mediaKind!=='audio').length+' · 語音 '+items.filter(n=>n.dataset.mediaKind==='audio').length:''}｜素材切換不會清除輸入`;
     const value=form.elements.calendar_time?form.elements.calendar_date.value+'T'+form.elements.calendar_time.value:form.elements.occurred_at.value;

@@ -162,6 +162,7 @@ window.ExperienceUI=(()=>{
 
   function show(step){
     flow.currentStep=step;
+    if(step!==1)MediaUI.stopRecording(); // 離開錄音所在步驟時與切換輸入頁籤同樣釋放麥克風。
     document.querySelectorAll('[data-experience-step]').forEach(n=>{n.hidden=Number(n.dataset.experienceStep)!==step;});
     const title=document.querySelector('#experience-step-title');title.textContent=['記錄這一刻。','目標活動數量','人物關聯'][step-1];title.focus();
     document.querySelector('#experience-progress').textContent=`${step} / 4`;

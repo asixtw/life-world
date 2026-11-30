@@ -1,9 +1,12 @@
 'use strict';
 /** 素材容器：元件只顯示狀態，麥克風、IndexedDB 與傳輸由此模組管理。 */
 const MediaUI = (() => {
-  let ctx, active = null, recorder = null, recordingSession = null, stream = null;
-  let permissionToken = 0, timer = null, elapsed = 0, recorderMessage = '', pending = Promise.resolve();
+  let ctx, active = null, recordingSession = null, pending = Promise.resolve();
   let maxBytes = 5 * 1024 * 1024, available = false;
+  const audioTypes = ['audio/wav','audio/x-wav','audio/webm','audio/ogg','audio/mp4','audio/mpeg'];
+  const audioExtensions = {m4a:'audio/mp4', mp3:'audio/mpeg', wav:'audio/wav', webm:'audio/webm', ogg:'audio/ogg'};
+  const audioAliases = {'audio/x-m4a':'audio/mp4', 'audio/m4a':'audio/mp4',
+    'audio/mp3':'audio/mpeg', 'audio/x-mp3':'audio/mpeg', 'audio/wave':'audio/wav', 'audio/vnd.wave':'audio/wav'};
   const photoJobs = new Set();
   const sessions = new Map(), urls = new Set(), requests = new Map();
   const dbPromise = () => new Promise((resolve, reject) => {
@@ -71,20 +74,64 @@ const MediaUI = (() => {
   function fileURL(blob) { const url = URL.createObjectURL(blob); urls.add(url); return url; }
   function controls() {
     // 取得方式與用途分層；圖片/截圖共用選取，名片用途留在素材內設定。
-    return `<div class="media-inputs" role="group" aria-label="新增紀錄素材">${[['camera','拍照'],['image','選取照片'],['audio','音檔']].map(([kind,label])=>`<label class="secondary media-file">${label}<input type="file" data-media-file="${kind}" accept="${kind==='audio'?'audio/wav,audio/x-wav,audio/webm,audio/ogg,audio/mp4,audio/mpeg':'image/*'}" ${kind==='camera'?'capture="environment"':''} aria-label="${label}"></label>`).join('')}</div>`;
+    return `<div class="media-inputs" data-photo-only role="group" aria-label="新增紀錄素材">${[['camera','拍照'],['image','選取照片']].map(([kind,label])=>`<label class="secondary media-file">${label}<input type="file" data-media-file="${kind}" accept="image/*" ${kind==='camera'?'capture="environment"':''} aria-label="${label}"></label>`).join('')}</div>`;
+  }
+  function voiceImport() {
+    const {os} = window.LifeWorldDevice.current();
+    const hint = {
+      ios: '在「語音備忘錄」點該錄音的「…」→「分享」→「儲存到檔案」，再回來選取。',
+      android: '在選檔畫面找「音訊」，或到「檔案管理」的 Recordings／語音錄製資料夾找錄音。',
+      desktop: '可拖曳或選取 .m4a、.mp3、.wav 音檔。'
+    }[os];
+    const accept = [...audioTypes, ...Object.keys(audioAliases), ...Object.keys(audioExtensions).map(ext=>'.'+ext)].join(',');
+    return `<div class="media-voice-import" data-voice-only ${os==='desktop'?'data-voice-drop':''} hidden>
+      <label class="secondary media-file">匯入現有音檔<input type="file" data-media-file="audio" accept="${accept}" aria-label="匯入現有音檔" aria-describedby="voice-import-hint"></label>
+      <p id="voice-import-hint" class="small muted">${hint}</p>
+    </div>`;
+  }
+  function recorderView() {
+    const recording = recordingSession?.session === active ? recordingSession : null;
+    const running = recording?.recorder?.state === 'recording' && !recording.stopping;
+    return `<section class="media-recorder" data-voice-only hidden aria-label="錄音">
+      <div class="media-record-actions">
+        ${running ? '<button type="button" class="primary" data-media="stop">停止錄音</button>' :
+          `<button type="button" class="primary" data-media="start" ${recording?'disabled':''}>開始錄音</button>`}
+        ${recording && !recording.stopping ? '<button type="button" class="text-button" data-media="cancel-recording">取消錄音</button>' : ''}
+      </div>
+      <p id="recorder-status" tabindex="-1" role="status">${ctx.esc(running ? '錄音中' : active.recorderMessage || '錄完就能轉文字。')}</p>
+      ${running ? '<span class="media-record-clock" data-record-clock aria-hidden="true"></span>' : ''}
+    </section>`;
   }
   function itemView(item) {
     const e = ctx.esc, busy = requests.has(item.id), isCard = item.kind === 'card';
+    const recorded = item.kind === 'audio' && item.acquisitionKind === 'recording';
     const label = item.kind === 'audio' ? '上傳並轉文字' : '上傳並辨識文字';
     const source = item.kind === 'audio' ? `<audio controls preload="metadata" src="${fileURL(item.blob)}" aria-label="選擇性試聽錄音"></audio>` : `<img src="${fileURL(item.blob)}" alt="所選${isCard?'名片':'圖片'}的本機預覽">`;
-    return `<article class="media-item" data-media-id="${e(item.id)}" data-media-kind="${e(item.kind)}"><h3>${e(item.name)}</h3><p class="small muted">${(item.blob.size/1024).toFixed(1)} KiB · ${e(item.mime)} · ${busy?'正在傳送／辨識，尚未保存正式資料':'原素材僅在此裝置'}</p>${source}${item.kind!=='audio'?`<details data-media-purpose><summary>照片用途（選填）</summary><label class="check-line"><input type="checkbox" data-media-card-purpose ${isCard?'checked':''} ${busy||active.readOnly?'disabled':''}>這是一張名片</label><p class="small muted">用途不會改變原始素材；名片只供人物資料校對，不建立互動或獎勵。</p></details>`:''}${item.purposeMessage?`<p class="small" role="status">${e(item.purposeMessage)}</p>`:''}${isCard?'<p class="callout">名片只供人物資料校對，不會建立見面、經歷或獎勵。</p>':''}<div class="button-row"><button type="button" class="secondary" data-media="recognize" ${busy?'disabled':''}>${label}</button>${busy?'<button type="button" class="secondary" data-media="cancel-upload">取消辨識</button>':''}<button type="button" class="text-button" data-media="remove">移除此素材</button></div>${busy?'<p role="status">正在上傳或等待辨識回應…</p><progress aria-label="上傳與辨識處理中"></progress>':''}${item.error?`<p class="media-error" role="alert">${e(item.error)}</p>`:''}${item.originalText?`<details><summary>查看未修改的辨識原文</summary><pre class="raw-source">${e(item.originalText)}</pre></details>`:''}<details class="media-transcript" ${item.editedText||item.originalText||item.error||busy?'open':''}><summary>手動校對文字／加入經歷（選填）</summary><div class="field"><label for="media-text-${e(item.id)}">校對文字</label><textarea id="media-text-${e(item.id)}" data-media-text maxlength="20000" placeholder="可手動輸入；不覆寫原始素材或辨識原文">${e(item.editedText || '')}</textarea></div><label class="check-line"><input type="checkbox" data-media-checked ${item.checked?'checked':''}>我已核對這段文字</label><button type="button" class="secondary" data-media="${isCard?'copy':'apply'}" ${!item.checked||!item.editedText?.trim()||active.readOnly?'disabled':''}>${isCard?'複製已校對文字':'加入經歷文字'}</button>${active.readOnly?'<p class="small muted">此處保留本機來源。修改正式經歷須回到原草稿核對。</p>':''}</details></article>`;
+    return `<article class="media-item" data-media-id="${e(item.id)}" data-media-kind="${e(item.kind)}"><h3>${e(item.name)}</h3><p class="small muted">${(item.blob.size/1024).toFixed(1)} KiB · ${e(item.mime)} · ${busy?'正在傳送／辨識，尚未保存正式資料':'原素材僅在此裝置'}</p>${recorded?'':source}${item.kind!=='audio'?`<details data-media-purpose><summary>照片用途（選填）</summary><label class="check-line"><input type="checkbox" data-media-card-purpose ${isCard?'checked':''} ${busy||active.readOnly?'disabled':''}>這是一張名片</label><p class="small muted">用途不會改變原始素材；名片只供人物資料校對，不建立互動或獎勵。</p></details>`:''}${item.purposeMessage?`<p class="small" role="status">${e(item.purposeMessage)}</p>`:''}${isCard?'<p class="callout">名片只供人物資料校對，不會建立見面、經歷或獎勵。</p>':''}<div class="button-row"><button type="button" class="${recorded?'primary':'secondary'}" data-media="recognize" ${busy?'disabled':''}>${label}</button>${busy?'<button type="button" class="secondary" data-media="cancel-upload">取消辨識</button>':''}<button type="button" class="text-button" data-media="remove">移除此素材</button></div>${recorded?source:''}${busy?'<p role="status">正在上傳或等待辨識回應…</p><progress aria-label="上傳與辨識處理中"></progress>':''}${item.error?`<p class="media-error" role="alert">${e(item.error)}</p>`:''}${item.originalText?`<details><summary>查看未修改的辨識原文</summary><pre class="raw-source">${e(item.originalText)}</pre></details>`:''}<details class="media-transcript" ${item.editedText||item.originalText||item.error||busy?'open':''}><summary>手動校對文字／加入經歷（選填）</summary><div class="field"><label for="media-text-${e(item.id)}">校對文字</label><textarea id="media-text-${e(item.id)}" data-media-text maxlength="20000" placeholder="可手動輸入；不覆寫原始素材或辨識原文">${e(item.editedText || '')}</textarea></div><label class="check-line"><input type="checkbox" data-media-checked ${item.checked?'checked':''}>我已核對這段文字</label><button type="button" class="secondary" data-media="${isCard?'copy':'apply'}" ${!item.checked||!item.editedText?.trim()||active.readOnly?'disabled':''}>${isCard?'複製已校對文字':'加入經歷文字'}</button>${active.readOnly?'<p class="small muted">此處保留本機來源。修改正式經歷須回到原草稿核對。</p>':''}</details></article>`;
   }
   function draw() {
     const root = document.querySelector('#media-panel');
     if (!root || !active) return;
     releaseURLs();
-    root.innerHTML = `<section class="media-panel" aria-label="紀錄素材"><h2>從不同方式留下經歷</h2><p class="small muted">選取素材不會自動上傳。文字須自行校對；確認前不增加進度或獎勵。</p><p id="media-storage" role="status">${ctx.esc(active.storageMessage || '僅保存在此裝置，尚未同步。')}</p>${active.readOnly?'':controls()+`<details class="media-recorder" ${active.recorderOpen?'open':''}><summary>語音轉文字</summary><p>錄完後再決定是否上傳。試聽可選，不必先播放。</p><p id="recorder-status" role="status">${ctx.esc(recorderMessage || '尚未開始錄音')}</p><div class="button-row"><button type="button" class="secondary" data-media="start" ${recorder||stream||recordingSession?'disabled':''}>開始錄音</button><button type="button" class="secondary" data-media="stop" ${recorder?.state==='recording'?'':'disabled'}>停止錄音</button><button type="button" class="text-button" data-media="cancel-recording" ${recorder||stream||recordingSession?'':'disabled'}>取消錄音</button></div></details>`}<p class="small muted">${available?'辨識服務已設定；送出後仍需人工校對。':'尚未設定辨識服務，可先保留素材並手動輸入。'}相片原檔可至64 MiB，會先在裝置縮圖至 ${(maxBytes/1024/1024).toFixed(1)} MiB 內再傳送；伺服器不留原圖。音訊 ${(audioMaxBytes/1024/1024).toFixed(1)} MiB。長音訊逐段辨識，額度不足時原素材仍保留。</p><div class="media-items">${active.items.length?active.items.map(itemView).join(''):'<p class="small muted">此裝置尚無連結素材；其他裝置的素材不會自動出現在這裡。</p>'}</div>`;
+    const focused = document.activeElement;
+    const focusedRecorder = focused?.closest('.media-recorder');
+    root.innerHTML = `<section class="media-panel" aria-label="紀錄素材">
+      ${active.readOnly?'':recorderView()}
+      <h2>從不同方式留下經歷</h2>
+      <p class="small muted" data-photo-only>選取素材不會自動上傳。文字須自行校對；確認前不增加進度或獎勵。</p>
+      <p id="media-storage" role="status">${ctx.esc(active.storageMessage || '僅保存在此裝置，尚未同步。')}</p>
+      ${active.readOnly?'':controls()}
+      <p class="small muted" data-media-policy>${available?'辨識服務已設定；送出後仍需人工校對。':'尚未設定辨識服務，可先保留素材並手動輸入。'}相片原檔可至64 MiB，會先在裝置縮圖至 ${(maxBytes/1024/1024).toFixed(1)} MiB 內再傳送；伺服器不留原圖。音訊 ${(audioMaxBytes/1024/1024).toFixed(1)} MiB。長音訊逐段辨識，額度不足時原素材仍保留。</p>
+      <div class="media-items">${active.items.length?active.items.map(itemView).join(''):'<p class="small muted" data-photo-only>此裝置尚無連結素材；其他裝置的素材不會自動出現在這裡。</p>'}</div>
+      ${active.readOnly?'':voiceImport()}
+    </section>`;
     window.MomentUI?.sync();
+    updateRecordingClock();
+    if (focusedRecorder && !root.hidden && root.dataset.mediaTab === 'audio') {
+      const next = root.querySelector(`[data-media="${focused.dataset.media}"]:enabled`) ||
+        root.querySelector('[data-media="stop"], #recorder-status');
+      next?.focus({preventScroll:true});
+    }
   }
   async function mount({owner, scope, readOnly = false, revision = null}) {
     const key = owner + ':' + scope;
@@ -167,7 +214,7 @@ const MediaUI = (() => {
   function photoUploadError(status) {
     return status===413 ? '這張照片還是太大，請換一張或再試一次。' : '';
   }
-  async function addFile(file, kind, session = active) {
+  async function addFile(file, kind, session = active, recorded = false) {
     if (!session || !file) return;
     const originalName=file.name,originalBytes=file.size;
     if(kind!=='audio') {
@@ -175,64 +222,119 @@ const MediaUI = (() => {
       try {file=await task;} finally {photoJobs.delete(task);}
       if(session.invalidated || ctx.state.me?.owner_id!==session.owner)return;
     }
-    const mime = file.type.split(';')[0];
-    if (file.size === 0 || (file.size > (kind==='audio'?audioMaxBytes:maxBytes) && !file.name?.startsWith('錄音-'))) throw new Error('素材為空或超過目前本機單檔傳輸上限。');
-    const types = kind==='audio' ? ['audio/wav','audio/x-wav','audio/webm','audio/ogg','audio/mp4','audio/mpeg'] : ['image/png','image/jpeg'];
+    let mime = file.type.split(';')[0];
+    if (kind === 'audio' && !audioTypes.includes(mime)) {
+      // 部分選檔器不提供 MIME 或使用別名。伺服器仍會驗證檔案內容。
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (!mime || mime === 'application/octet-stream') mime = audioExtensions[ext];
+      else mime = audioAliases[mime] || mime;
+      if (mime && audioTypes.includes(mime)) file = new File([file], file.name, {type:mime});
+    }
+    if (file.size === 0 || (file.size > (kind==='audio'?audioMaxBytes:maxBytes) && !recorded)) throw new Error('素材為空或超過目前本機單檔傳輸上限。');
+    const types = kind==='audio' ? audioTypes : ['image/png','image/jpeg'];
     if (!types.includes(mime)) throw new Error('目前不支援這個檔案格式；請選擇 PNG／JPEG 圖片或支援的音檔。');
     // IndexedDB 保存音訊或整理後的圖片 Blob；object URL 僅供目前畫面，不拿來當永久來源。
-    session.items.push({id:crypto.randomUUID(), kind:kind==='camera'?'image':kind, acquisitionKind:kind, name:originalName || file.name || '錄音', uploadName:file.name, originalBytes, mime, blob:file, originalText:'',editedText:'',checked:false});
+    const item = {id:crypto.randomUUID(), kind:kind==='camera'?'image':kind, acquisitionKind:recorded?'recording':kind, name:originalName || file.name || '錄音', uploadName:file.name, originalBytes, mime, blob:file, originalText:'',editedText:'',checked:false};
+    if (recorded) session.items.unshift(item);
+    else session.items.push(item);
     if (active===session) draw();
     await persist(session);
   }
-  function stopTracks() { stream?.getTracks().forEach(track => track.stop()); stream=null; clearInterval(timer); timer=null; }
-  function stopRecording(cancel = false) {
-    permissionToken++;
-    if (recordingSession) recordingSession.cancelled = cancel;
-    if (recorder?.state === 'recording') recorder.stop();
-    stopTracks();
-    if (cancel) {recorderMessage='已取消錄音，其他文字與素材保留。'; recordingSession=null; recorder=null;}
-    draw();
+  function releaseMicrophone(recording) {
+    clearInterval(recording.timer);
+    const stream = recording.stream;
+    recording.stream = null;
+    stream?.getTracks().forEach(track => track.stop());
+  }
+  function stopRecording(cancel = false, message) {
+    const recording = recordingSession;
+    if (!recording) return;
+    const {session, recorder} = recording;
+    // 等待授權時離開等同取消，遲到的授權也必須立即歸還麥克風。
+    if (cancel || !recorder) {
+      recording.cancelled = true;
+      recordingSession = null;
+      session.recorderMessage = '已取消錄音，其他文字與素材保留。';
+    } else {
+      if (recording.stopping) return;
+      recording.stopping = true;
+      session.recorderMessage = message || '正在保留錄音…';
+    }
+    try {
+      if (recorder && recorder.state !== 'inactive') recorder.stop();
+    } catch {
+      recording.cancelled = true;
+      recordingSession = null;
+      session.recorderMessage = '無法完成錄音，請重新錄製。';
+    } finally {
+      releaseMicrophone(recording);
+    }
+    if (active === session) draw();
+  }
+  function updateRecordingClock() {
+    const clock = document.querySelector('[data-record-clock]');
+    if (!clock || !recordingSession) return;
+    const seconds = Math.floor((Date.now() - recordingSession.startedAt) / 1000);
+    clock.textContent = [Math.floor(seconds / 60), seconds % 60].map(n=>String(n).padStart(2,'0')).join(':');
   }
   async function startRecording() {
-    if (recordingSession || recorder) return;
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('此環境無法錄音，請改用文字或上傳音檔。');
-    const token=++permissionToken, session=active;
-    session.recorderOpen=true;
-    recordingSession={session,cancelled:false};
-    recorderMessage='等待麥克風權限；尚未開始錄音。'; draw();
+    if (recordingSession) return;
+    const session = active;
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      session.recorderMessage = '此環境無法錄音，可匯入音檔或使用文字。';
+      draw();
+      return;
+    }
+    const recording = {session, recorder:null, stream:null, timer:null, cancelled:false, stopping:false};
+    recordingSession = recording;
+    session.recorderMessage = '等待麥克風權限…';
+    draw();
     try {
       const captured = await navigator.mediaDevices.getUserMedia({audio:true});
-      if(token!==permissionToken || active!==session) {captured.getTracks().forEach(track=>track.stop()); return;}
-      stream=captured;
+      recording.stream = captured;
+      if (recordingSession !== recording || active !== session) {
+        releaseMicrophone(recording);
+        return;
+      }
       const mime = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(type=>MediaRecorder.isTypeSupported(type));
-      const current = new MediaRecorder(stream, mime?{mimeType:mime}:undefined);
-      const recording=recordingSession, chunks=[];
-      let size=0;
-      recorder=current; elapsed=0;
-      current.addEventListener('dataavailable', event=>{
-        if(event.data?.size) {chunks.push(event.data); size+=event.data.size; if(size>audioMaxBytes) {recorderMessage='已達本機傳輸容量，停止錄音並保留素材；可分段整理。'; stopRecording();}}
+      const recorder = recording.recorder = new MediaRecorder(captured, mime?{mimeType:mime}:undefined);
+      const chunks = [];
+      let size = 0;
+      recorder.addEventListener('dataavailable', event => {
+        if (recording.cancelled || !event.data?.size) return;
+        chunks.push(event.data);
+        size += event.data.size;
+        if (recordingSession === recording && size > audioMaxBytes) stopRecording(false, '已達錄音容量，正在保留片段…');
       });
-      current.addEventListener('stop', async()=>{
-        // 舊錄音的 stop 可能晚於取消／重錄，不能停止下一段的新麥克風。
-        if (stream === captured) stopTracks();
-        else captured.getTracks().forEach(track=>track.stop());
-        if(recorder===current) recorder=null;
-        if(recordingSession===recording) recordingSession=null;
-        if(recording.cancelled) return;
-        const type=(current.mimeType||mime||'audio/webm').split(';')[0];
-        const blob=new Blob(chunks,{type});
-        try {await addFile(new File([blob], '錄音-'+Date.now()+'.'+({ 'audio/mp4':'m4a','audio/ogg':'ogg' }[type]||'webm'),{type}), 'audio',session); if(!recordingSession) recorderMessage='錄音已停止，可直接上傳並轉文字，或選擇性試聽。';}
-        catch(error) {recorderMessage=error.message;}
-        if(active===session) draw();
+      recorder.addEventListener('stop', async () => {
+        // 舊的 stop 事件只能接觸自己的麥克風和草稿。
+        releaseMicrophone(recording);
+        if (recordingSession === recording) recordingSession = null;
+        if (recording.cancelled || session.invalidated || ctx.state.me?.owner_id !== session.owner) return;
+        const type = (recorder.mimeType || mime || 'audio/webm').split(';')[0];
+        const extension = {'audio/mp4':'m4a','audio/ogg':'ogg'}[type] || 'webm';
+        const file = new File(chunks, '錄音-' + Date.now() + '.' + extension, {type});
+        session.recorderMessage = '錄音完成，可上傳並轉文字。';
+        try { await addFile(file, 'audio', session, true); }
+        catch (error) {
+          session.recorderMessage = error.message;
+          if (active === session && !recordingSession) draw();
+        }
       });
-      current.addEventListener('error',()=>{recorderMessage='錄音中斷，已停止麥克風；請檢查可用片段或重新錄製。'; stopRecording();});
-      current.start(1000);
-      recorderMessage='錄音中 · 00:00'; draw();
-      timer=setInterval(()=>{elapsed++; recorderMessage='錄音中 · '+String(Math.floor(elapsed/60)).padStart(2,'0')+':'+String(elapsed%60).padStart(2,'0'); const status=document.querySelector('#recorder-status'); if(status)status.textContent=recorderMessage;},1000);
-    } catch(error) {
-      if(token!==permissionToken) return;
-      stopTracks(); recordingSession=null; recorder=null;
-      recorderMessage=error.name==='NotAllowedError'?'未取得麥克風權限；可改用文字或上傳音檔。':error.name==='NotFoundError'?'找不到麥克風；可改用文字或上傳音檔。':'錄音無法開始，請檢查裝置或改用音檔。'; draw();
+      recorder.addEventListener('error', () => {
+        if (recordingSession === recording) stopRecording(false, '錄音中斷，正在保留可用片段…');
+      });
+      recorder.start(1000);
+      recording.startedAt = Date.now();
+      recording.timer = setInterval(updateRecordingClock, 1000);
+      draw();
+    } catch (error) {
+      if (recordingSession !== recording) return;
+      releaseMicrophone(recording);
+      recordingSession = null;
+      session.recorderMessage = error.name === 'NotAllowedError' ? '未取得麥克風權限，可匯入音檔或使用文字。' :
+        error.name === 'NotFoundError' ? '找不到麥克風，可匯入音檔或使用文字。' : '無法開始錄音，請檢查麥克風或匯入音檔。';
+      draw();
     }
   }
   async function recognizeItem(item) {
@@ -263,7 +365,7 @@ const MediaUI = (() => {
   }
   function leave() {
     capture(); cancelRequests();
-    if(recordingSession || recorder) stopRecording();
+    stopRecording();
     active=null; releaseURLs();
   }
   async function bindDraft(id) {
@@ -332,7 +434,24 @@ const MediaUI = (() => {
   }
   function initialize(value) {
     ctx=value;
-    document.addEventListener('toggle',event=>{if(active&&event.target.matches?.('.media-recorder'))active.recorderOpen=event.target.open;},true);
+    document.addEventListener('dragover', event => {
+      const target = event.target.closest('[data-voice-drop]');
+      if (target?.closest('[data-media-tab="audio"]') && event.dataTransfer?.types.includes('Files')) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+      }
+    });
+    document.addEventListener('drop', async event => {
+      const target = event.target.closest('[data-voice-drop]');
+      if (!target?.closest('[data-media-tab="audio"]') || !event.dataTransfer?.files.length) return;
+      event.preventDefault();
+      if (event.dataTransfer.files.length !== 1) {
+        ctx.toast('請一次匯入一個音檔。');
+        return;
+      }
+      try { await addFile(event.dataTransfer.files[0], 'audio'); }
+      catch (error) { ctx.toast(error.message); }
+    });
     document.addEventListener('input', event=>{
       if(!active)return;
       const root=event.target.closest('[data-media-id]'), item=active.items.find(i=>i.id===root?.dataset.mediaId);
@@ -376,9 +495,9 @@ const MediaUI = (() => {
         }
       } catch(error){ctx.toast(error.message);}
     });
-    window.addEventListener('pagehide',()=>{capture();cancelRequests();if(recorder||recordingSession)stopRecording();});
-    window.addEventListener('beforeunload',event=>{if(recorder||recordingSession){event.preventDefault();event.returnValue='';}});
+    window.addEventListener('pagehide',()=>{capture();cancelRequests();stopRecording();});
+    window.addEventListener('beforeunload',event=>{if(recordingSession){event.preventDefault();event.returnValue='';}});
   }
   async function awaitReady(){await Promise.all([...photoJobs]);}
-  return {awaitReady,initialize,clearDraft,clearOwner,mount,capture,leave,bindDraft,discard,renderDrafts,keepLocal,preparePhoto,photoUploadError};
+  return {awaitReady,initialize,stopRecording,clearDraft,clearOwner,mount,capture,leave,bindDraft,discard,renderDrafts,keepLocal,preparePhoto,photoUploadError};
 })();

@@ -120,10 +120,10 @@ def test_shell_preserves_four_step_confirmation_and_navigation(client,app,width)
 
 
 @pytest.mark.parametrize('ua,expected',[
- ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1','在 Safari 開啟 Life World'),
- ('Mozilla/5.0 (Linux; Android 15) Chrome/130.0 Mobile Safari/537.36','在 Android 的 Chrome 開啟 Life World'),
- ('Mozilla/5.0 (iPhone) Instagram 350.0','你目前可能在 IG、FB'),
- ('Mozilla/5.0 (Linux; Android 15) FBAN/FB4A','你目前可能在 IG、FB'),
+ ('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1','在 Safari 點底部的「分享」'),
+ ('Mozilla/5.0 (Linux; Android 15) Chrome/130.0 Mobile Safari/537.36','在 Android Chrome 點網址列旁'),
+ ('Mozilla/5.0 (iPhone) Instagram 350.0','先在 Safari 開啟'),
+ ('Mozilla/5.0 (Linux; Android 15) FBAN/FB4A','先用 Chrome 開啟'),
 ])
 def test_existing_install_help_is_optional_and_platform_specific(app,ua,expected):
     """只從產品關於入口驗證既有引導，不引入原介紹頁或宣稱真機安裝。"""

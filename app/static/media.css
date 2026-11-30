@@ -23,3 +23,46 @@
 [data-experience-flow] [hidden], [data-story-editor] [hidden] { display: none !important; }
 .label-choices { display:flex; flex-wrap:wrap; gap:.4rem 1rem; max-height:12rem; overflow:auto; }
 .label-choices .check-line { overflow-wrap:anywhere; }
+
+/* 語音頁籤先呈現錄音和可轉文字的片段，找檔提示留在次要操作旁。 */
+[data-media-tab="audio"] .media-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+[data-media-tab="audio"] .media-recorder {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  background: var(--surface, #fffdf8);
+}
+.media-record-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+}
+.media-record-actions .primary { flex: 1; min-height: 52px; font-size: 16px; font-weight: 600; }
+.media-record-actions .text-button { min-height: 44px; }
+#recorder-status { margin: 0; font-size: 14px; color: var(--muted); }
+.media-record-clock { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--green); }
+.media-voice-import {
+  padding: 12px 0;
+  border-block: 1px solid var(--line, #e5e9dc);
+}
+.media-voice-import p { margin: 8px 0 0; }
+[data-voice-drop] {
+  padding: 12px;
+  border: 1px dashed var(--line, #e5e9dc);
+  border-radius: 16px;
+}
+[data-media-tab="audio"] .media-items:has(> :not([hidden])) { margin-block: -4px 0; }
+[data-media-tab="audio"] .media-items:not(:has(> :not([hidden]))) { display: none; }
+[data-media-tab="audio"] .media-item:first-child { margin-top: 0; }
+[data-media-tab="audio"] #media-storage,
+[data-media-tab="audio"] [data-moment-media-policy] { margin: 0; }

@@ -97,10 +97,13 @@ def test_context_guide_is_owner_scoped_and_does_not_erase_record(guide_app):
 
 
 @pytest.mark.parametrize('agent,expected',[
- ('Mozilla/5.0 (iPhone) Safari','Safari'),
- ('Mozilla/5.0 Android Chrome','Android'),
- ('Mozilla/5.0 iPhone Instagram','IG、FB'),
- ('Mozilla/5.0 Android FBAN/FB4A','IG、FB')])
+ ('Mozilla/5.0 (iPhone) Safari','底部的「分享」'),
+ ('Mozilla/5.0 (iPhone) CriOS/130.0 Safari','右上／右下'),
+ ('Mozilla/5.0 Android Chrome','在 Android Chrome 點網址列旁'),
+ ('Mozilla/5.0 Android Firefox/130.0','Firefox 點「⋮」→「安裝」'),
+ ('Mozilla/5.0 Macintosh Version/18.0 Safari','加入 Dock'),
+ ('Mozilla/5.0 iPhone Instagram','先在 Safari 開啟'),
+ ('Mozilla/5.0 Android FBAN/FB4A','先用 Chrome 開啟')])
 def test_installation_help_routes_and_copy_are_optional(guide_app,agent,expected):
     with running(guide_app) as base,sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
@@ -113,7 +116,8 @@ def test_installation_help_routes_and_copy_are_optional(guide_app,agent,expected
         expect(dialog).to_contain_text('訪客資料不會自動轉移');expect(dialog).to_contain_text('不代表離線可用')
         dialog.get_by_role('button',name='複製網址',exact=True).click();assert page.evaluate('window.guideCopied')==base+'/'
         expect(dialog.locator('[data-pwa-status]')).to_contain_text('已複製')
-        shots(page,'390-install-'+('ios' if 'iPhone' in agent and 'Instagram' not in agent else 'ig' if 'Instagram' in agent else 'fb' if 'FBAN' in agent else 'android')+'.png')
+        platform = agent.removeprefix('Mozilla/5.0 ').replace('/', '-').replace(' ', '-')
+        shots(page, f'390-install-{platform}.png')
         dialog.get_by_role('button',name='稍後再說',exact=True).click();expect(dialog).not_to_be_visible()
         assert page.evaluate("localStorage.getItem('lifeworld:install-hint:v1')")=='later'
         open_intro_menu(page);page.get_by_role('button',name='加到主畫面',exact=True).click()
@@ -122,20 +126,33 @@ def test_installation_help_routes_and_copy_are_optional(guide_app,agent,expected
         context.close();browser.close()
 
 
-@pytest.mark.parametrize('outcome',['accepted','dismissed','error'])
+@pytest.mark.parametrize('outcome',['accepted','dismissed','error','missing'])
 def test_native_install_event_is_not_faked_as_completed(guide_app,outcome):
     with running(guide_app) as base,sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True)
         context=browser.new_context(viewport={'width':390,'height':900},user_agent='Android Chrome')
         page=context.new_page();page.goto(base);expect(page.locator('.guide-intro')).to_be_visible()
-        page.evaluate('''outcome=>{window.promptCalls=0;const event=new Event('beforeinstallprompt',{cancelable:true});event.prompt=async()=>{window.promptCalls++;if(outcome==='error')throw new Error('synthetic rejected')};event.userChoice=Promise.resolve({outcome});dispatchEvent(event);}''',outcome)
         open_intro_menu(page);page.get_by_role('button',name='加到主畫面',exact=True).click()
-        dialog=page.locator('#pwa-install-dialog');dialog.locator('[data-pwa-prompt]').click()
-        expect(dialog.locator('[data-pwa-status]')).to_contain_text({'accepted':'尚未收到安裝完成回報','dismissed':'取消','error':'無法開啟'}[outcome])
+        dialog=page.locator('#pwa-install-dialog')
+        expect(dialog.get_by_role('button',name='安裝 App',exact=True)).to_have_count(0)
+        expect(dialog.locator('[data-pwa-steps]')).to_contain_text('在 Android Chrome')
+        # 晚到事件應在已開啟的對話框提供按鈕，失敗後仍顯示目前瀏覽器步驟。
+        page.evaluate('''outcome=>{
+            window.promptCalls=0;const event=new Event('beforeinstallprompt',{cancelable:true});
+            event.prompt=async()=>{window.promptCalls++;if(outcome==='error')throw new Error('synthetic rejected')};
+            if(outcome!=='missing')event.userChoice=Promise.resolve({outcome});
+            dispatchEvent(event);
+        }''',outcome)
+        dialog.get_by_role('button',name='安裝 App',exact=True).click()
+        expect(dialog.locator('[data-pwa-status]')).to_contain_text(
+            {'accepted':'尚未收到安裝完成回報','dismissed':'取消','error':'無法開啟','missing':'無法開啟'}[outcome])
+        expect(dialog.locator('[data-pwa-steps]')).to_contain_text('在 Android Chrome')
+        expect(dialog.get_by_role('button',name='安裝 App',exact=True)).to_have_count(0)
         assert page.evaluate('window.promptCalls')==1
         if outcome=='accepted':
             page.evaluate("dispatchEvent(new Event('appinstalled'))")
             expect(dialog.locator('[data-pwa-status]')).to_contain_text('瀏覽器已回報完成安裝')
+            expect(dialog.locator('#pwa-title')).to_have_text('已安裝 Life World')
         context.close();browser.close()
 
 
