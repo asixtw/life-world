@@ -19,8 +19,10 @@ def test_home_rows_and_context(page,width,tmp_path):
     assert task.bounding_box()['y'] > rows.last.bounding_box()['y']
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.screenshot(path=str(tmp_path/f'home-{width}.png'),full_page=True)
-    page.get_by_role('link',name='記錄其他進度',exact=True).click()
-    expect(page.locator('#goal-id')).to_have_value(goal['id'])
+    # 此資料已完成所有當日活動，主要入口接到同一個挑戰。
+    page.get_by_role('link', name='查看目前挑戰', exact=True).click()
+    expect(page).to_have_url(BASE + '/#goal/' + goal['id'])
+    expect(page.get_by_role('region', name='目標儀表板')).to_be_visible()
     page.goto(BASE+'/#world')
     page.locator('.today-goal summary').click()
     page.get_by_role('link', name='查看目標', exact=True).click()
@@ -51,22 +53,29 @@ def test_prototype_home_uses_shared_rows(page,wireframe_url,width,tmp_path):
     page.locator('.home-habit-row').first.click()
     expect(page.get_by_role('heading',name='三個重要習慣',exact=True)).to_be_visible()
 
-@pytest.mark.parametrize('variant,label',[('awaiting_review','查看並回顧'),('needs_setup','補齊目標設定'),('empty','建立新目標'),('incomplete','三個習慣資料尚未完整，請進入目標補設定。')])
+@pytest.mark.parametrize('variant,label', [
+    ('awaiting_review', '查看並回顧'), ('needs_setup', '查看設定'),
+    ('empty', '開始一個新目標'), ('incomplete', '查看設定'), ('multiple', '整理目標'),
+])
 def test_home_degraded_states_are_read_only(page,variant,label):
-    seed(page,False)
+    seed(page, with_record=variant == 'empty')
     writes=[]
     def snapshot(route):
         response=route.fetch()
         body=response.json()
         if variant=='empty':body['goals']=[]
         elif variant=='incomplete':body['goals'][0]['actions']=body['goals'][0]['actions'][:2]
+        elif variant=='multiple':body['goals'].append({**body['goals'][0], 'id': 'other-goal', 'status': 'needs_setup'})
         else:body['goals'][0]['status']=variant
         route.fulfill(response=response,json=body)
     page.route('**/api/state',snapshot)
     page.on('request',lambda r:writes.append(r.url) if '/api/' in r.url and r.method not in ['GET','HEAD'] else None)
     page.goto(BASE+'/#world')
-    if variant in ('awaiting_review', 'needs_setup'):
-        page.locator('.today-goal summary').click()
-    expect(page.get_by_text(label,exact=True)).to_be_visible()
-    if variant in ['empty','incomplete']:expect(page.locator('.home-habit-row')).to_have_count(0)
+    expect(page.locator('.today-page a.primary')).to_have_text(label)
+    expect(page.locator('.home-habit-row')).to_have_count(0)
+    expect(page.get_by_text('今天 0/3', exact=True)).to_have_count(0)
+    if variant == 'empty':
+        expect(page.get_by_label('繼續整理作品', exact=True)).to_be_visible()
+    if variant == 'incomplete':
+        expect(page.get_by_text('今天的安排暫無法確認。', exact=True)).to_be_visible()
     assert writes==[]

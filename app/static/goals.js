@@ -89,7 +89,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     if(mode&&mode!=='end') return header+reviewEditor(goal); // 延長時直接操作三個習慣。
     const controls=current?`<section class="card"><h2>${goal.status==='awaiting_review'?'這次挑戰到期了，先回顧一下。':goal.status==='needs_setup'?'先補齊舊目標設定。':'依照自己的節奏前進。'}</h2><p>到期與提前結束都不扣分；你的真實投入會保留。</p><div class="button-row">${goal.status==='needs_setup'?'<button type="button" class="primary" data-gj="setup">補齊目標設定</button>':`<button type="button" class="secondary" data-gj="extend">延長挑戰</button>`}<button type="button" class="secondary" data-gj="focus-complete">確認完成成果</button><button type="button" class="text-button" data-gj="end">結束這次挑戰</button></div>${mode==='end'?'<form id="goal-end-form" class="space-top"><div class="field"><label for="end-reflection">留下這次的回顧（選填）</label><textarea id="end-reflection" name="reflection" maxlength="4000"></textarea></div><label class="check-line"><input type="checkbox" id="goal-end-confirmed" name="confirmed" required>確認結束；保留歷史投入，這次不再恢復。</label><div class="button-row"><button class="primary">確認結束並收藏</button><button type="button" class="secondary" data-gj="cancel-review">繼續挑戰</button></div></form>':''}</section>`:''; // 明確確認避免誤結束。
     const completed=goal.status==='completed',ended=goal.status==='ended'; // 歷史分別呈現。
-    const completion=`<section class="card" id="goal-completion" tabindex="-1"><h2>${completed?'這段成果，已經收藏。':ended?'這段挑戰，已經收藏。':'我已達成成果'}</h2><div class="photo-grid">${goal.evidence.map(evidencePreview).join('')}</div>${current?`<p>上傳相關佐證，再由你確認是否達標。</p><form id="upload-form" data-goal="${esc(id)}"><div class="field"><label for="evidence-file">拍攝或選擇圖片</label><input id="evidence-file" name="file" type="file" accept="image/*" required></div><button class="secondary">上傳佐證</button><p id="evidence-status" class="small" role="status">${goal.evidence.length ? '已上傳佐證，可點選照片查看。' : ''}</p><p id="evidence-error" class="error-message small" role="alert"></p></form><form id="complete-form" class="space-top" data-goal="${esc(id)}"><div class="field"><label for="reflection">完成感想（選填）</label><textarea id="reflection" name="reflection" maxlength="4000"></textarea></div><label class="check-line"><input type="checkbox" name="confirmed" required>我已檢視佐證，確認終極成果已達成。</label><button class="primary" ${goal.evidence.length?'':'disabled'}>確認完成並收藏成果</button></form>`:`<p>${esc(goal.reflection||'每一段投入，都值得留下。')}</p><p>${completed?'確認完成於 '+esc(time(goal.completed_at)):'結束於 '+esc(time(goal.ended_at))}</p>${link('goals','返回目標旅程','secondary')}${state.world.goals.some(open)?'':link('goal-new','種下下一個目標 →','primary')}`}</section>`; // 不新增恢復歷史功能。
+    const completion=`<section class="card" id="goal-completion" tabindex="-1"><h2>${completed?'這段成果，已經收藏。':ended?'這段挑戰，已經收藏。':'我已達成成果'}</h2><div class="photo-grid">${goal.evidence.map(evidencePreview).join('')}</div>${current?`<p>上傳相關佐證，再由你確認是否達標。</p><form id="upload-form" data-goal="${esc(id)}"><div class="field"><label for="evidence-file">拍攝或選擇圖片</label><input id="evidence-file" name="file" type="file" accept="image/*" required></div><button class="secondary">上傳佐證</button><p id="evidence-status" class="small" role="status">${goal.evidence.length ? '已上傳佐證，可點選照片查看。' : ''}</p><p id="evidence-error" class="error-message small" role="alert"></p></form><form id="complete-form" class="space-top" data-goal="${esc(id)}"><div class="field"><label for="reflection">完成感想（選填）</label><textarea id="reflection" name="reflection" maxlength="4000"></textarea></div><label class="check-line"><input type="checkbox" name="confirmed" required>我已檢視佐證，確認終極成果已達成。</label><button class="primary" ${goal.evidence.length?'':'disabled'}>確認完成並收藏成果</button></form>`:`<p>${esc(goal.reflection||'每一段投入，都值得留下。')}</p><p>${completed?'確認完成於 '+esc(time(goal.completed_at)):'結束於 '+esc(time(goal.ended_at))}</p>${link('goals','返回目標旅程','secondary')}${completed ? link('goal/' + id + '?review=1','回顧這段成果','primary') : state.world.goals.some(open)?'':link('goal-new','種下下一個目標 →','primary')}`}</section>`; // 不新增恢復歷史功能。
     const pendingHTML=pending.length?`<section class="card"><h2>待處理與未採計貢獻</h2><p class="small muted">經歷已保存。只有延長後逐筆核對才更新進度，不再次發獎。</p>${pending.map(p=>`<article class="gj-summary-item"><h3>${esc(p.title)}</h3><p>${esc(time(p.occurred_at))} · ${esc(p.summary)}</p><p>${p.status==='accepted'?'已採計 '+esc(p.accepted_quantity):p.status==='unapplied'?'未採計':'等待回顧'} · 原填 ${esc(p.quantity)} ${esc(p.unit)}</p>${goal.status==='active'&&p.status==='pending'?`<form class="pending-accept-form" data-pending="${esc(p.id)}"><label>核對採計量<input type="number" name="quantity" min="0.000001" max="1000000000000" step="0.000001" value="${esc(p.quantity)}" required></label><label class="check-line"><input type="checkbox" name="confirmed" required>我已核對這段經歷與數量。</label><button class="secondary">確認採計這筆貢獻</button></form>`:''}</article>`).join('')}</section>`:''; // 一筆來源一個明確確認。
     const schedules='<details class="card" id="gd-schedule"><summary>排程與用量版本</summary><p>請展開上方各習慣的「查看日期與用量」，逐月檢視；修改安排請使用「調整未來安排」。查看不會更新投入。</p></details>';
     const vm=await DashboardUI.load(id);
@@ -103,6 +103,22 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
   function evidencePreview(evidence) {
     const url = '/api/evidence/' + encodeURIComponent(evidence.id);
     return `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(evidence.filename)}">${esc(evidence.filename)}</a>`;
+  }
+  function completionReview(goal, canStart) {
+    return `<section class="card completion-review" aria-labelledby="completion-review-title">
+      <header><div class="completion-portrait">${TodayUI.portrait('celebrate', 112)}</div>
+        <h1 id="completion-review-title" tabindex="-1">這段成果，已經收藏。</h1>
+        <h2>${esc(goal.title)}</h2>
+        <p class="muted">確認完成於 ${esc(time(goal.completed_at))}</p>
+      </header>
+      ${goal.evidence.length ? `<div class="photo-grid">${goal.evidence.map(evidencePreview).join('')}</div>` : ''}
+      ${goal.reflection ? `<p class="record-content">${esc(goal.reflection)}</p>` : ''}
+      <footer class="completion-review-end">
+        <p>${canStart ? '想好了，可以開始下一段挑戰。想休息一下，Lumi 也在。' : '每一段投入，都值得被留下。'}</p>
+        ${canStart ? link('goal-new', '開始一個新目標', 'primary') : ''}
+        ${link('world', '先回我的世界', 'secondary')}
+      </footer>
+    </section>`;
   }
   async function uploadEvidence(form) {
     const input = form.elements.file;
@@ -216,5 +232,5 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     } catch(error){showError(error);} // 不清空使用者設定。
     finally {release();}
   }); // 結束日期與導覽事件。
-  return {form,list,detail,submit,open,labels,today,capture,add,allDays,calendar,changeCalendar,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
+  return {form,list,detail,submit,open,labels,today,capture,add,allDays,calendar,changeCalendar,completionReview,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
 })(); // 不建立另一個路由系統或資料庫。

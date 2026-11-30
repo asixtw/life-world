@@ -193,12 +193,12 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     expect(page.locator('.note-card')).to_contain_text('下次見面前，想先整理自己的想法。')
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == 1  # 核對積分帳本符合本案例預期
     page.locator('#nav').get_by_role('link', name='世界', exact=True).click()  # 依使用者動線點擊畫面入口
-    expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.get_by_role('link', name='開始一個新目標')).to_be_visible()  # 等待並核對目前畫面狀態
     expect(page.locator('#toast')).not_to_have_class('visible')  # 等待並核對目前畫面狀態
     ARTIFACTS.mkdir(parents=True, exist_ok=True)  # 執行此模組的共用工具操作
     page.screenshot(path=str(ARTIFACTS / 'desktop-world.png'), full_page=True)  # 保存畫面供原圖資訊層級比對
     page.set_viewport_size({'width':390,'height':844})  # 切換驗收用手機或桌面視窗尺寸
-    expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.get_by_role('link', name='開始一個新目標')).to_be_visible()  # 等待並核對目前畫面狀態
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')  # 斷言真實瀏覽器完成升級旅程並保留所選目標與貢獻的預期結果
     page.screenshot(path=str(ARTIFACTS / 'mobile-world.png'), full_page=True)  # 保存畫面供原圖資訊層級比對
     assert errors == []  # 斷言真實瀏覽器完成升級旅程並保留所選目標與貢獻的預期結果

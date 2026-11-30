@@ -1,15 +1,21 @@
 """驗證 390×844 訪客首次快速確認及慶祝；使用隔離本機服務。"""
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
 import re
 
 from playwright.sync_api import expect
 
-from test_journey import BASE, page
+from app.main import create_app
+from app.runtime import RuntimeSettings
+from lw_pwa_support import running
+from test_journey import BASE, PNG, page
 
 
-def start_first_goal(page):
+def start_first_goal(page, base=BASE):
     page.set_viewport_size({'width': 390, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
-    page.goto(BASE)
+    page.goto(base)
     from intro_support import dismiss_intro
     dismiss_intro(page)
     clicks = 0
@@ -44,7 +50,7 @@ def test_first_confirmation_within_eleven_clicks(page):
     expect(page.get_by_role('heading', name='今天 0/3', exact=True)).to_be_in_viewport(ratio=1)
     tip = page.get_by_text('點一下完成今天的第一次紀錄', exact=True)
     expect(tip).to_be_in_viewport(ratio=1)
-    habits = page.get_by_role('list', name='我的三個習慣')
+    habits = page.get_by_role('list', name='今日安排')
     expect(habits.get_by_role('listitem')).to_have_count(3)
     actions = habits.get_by_role('button', name='做完了', exact=True)
     expect(actions).to_have_count(3)
@@ -180,7 +186,7 @@ def test_mobile_topbar_keeps_settings_and_account_accessible(page):
 
 def test_quick_confirm_retry_after_lost_response(page):
     click, _ = start_first_goal(page)
-    click('做完了', page.get_by_role('list', name='我的三個習慣').get_by_role('listitem').first)
+    click('做完了', page.get_by_role('list', name='今日安排').get_by_role('listitem').first)
     sheet = page.get_by_role('dialog', name='背 20 個單字，做完了？')
     quantity = sheet.get_by_role('spinbutton', name='數量')
     for invalid in ('0', ''):
@@ -222,7 +228,7 @@ def test_quick_confirm_retry_after_lost_response(page):
 
 def test_quick_confirm_immediately_shows_pending_and_restores_on_failure(page):
     start_first_goal(page)
-    row = page.get_by_role('list', name='我的三個習慣').get_by_role('listitem').first
+    row = page.get_by_role('list', name='今日安排').get_by_role('listitem').first
     done = row.locator('[data-quick-action]')
     done.click()
     sheet = page.locator('#quick-confirm')
@@ -241,3 +247,176 @@ def test_quick_confirm_immediately_shows_pending_and_restores_on_failure(page):
     expect(confirm).to_be_enabled()
     expect(done).not_to_have_attribute('aria-busy', 'true')
     expect(page.locator('#celebration')).not_to_be_visible()
+
+
+def test_home_read_failure_and_invalid_snapshot_can_retry(page):
+    start_first_goal(page)
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
+
+    def fail(route):
+        route.fulfill(status=500, json={'error': {'message': '合成讀取失敗'}})
+
+    page.route('**/api/state', fail)
+    page.locator('#nav').get_by_role('link', name='世界', exact=True).click()
+    expect(page.get_by_role('alert')).to_contain_text('暫時無法讀取最新資料')
+    expect(page.locator('.today-page a')).to_have_count(0)
+    expect(page.locator('.today-habits')).to_have_count(0)
+    retry = page.get_by_role('button', name='重新讀取', exact=True)
+    page.unroute('**/api/state', fail)
+
+    def invalid(route):
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), 'goals': None})
+
+    page.route('**/api/state', invalid)
+    with page.expect_response('**/api/state'):
+        retry.click()
+    expect(retry).to_be_enabled()
+    expect(page.locator('.today-page a')).to_have_count(0)
+    page.unroute('**/api/state', invalid)
+    retry.click()
+    expect(page.get_by_role('heading', name='今天 0/3')).to_be_visible()
+    expect(retry).to_have_count(0)
+
+
+def test_home_progress_uses_real_goal_schedule_and_timezone(page, tmp_path):
+    instant = datetime(2026, 12, 1, 16, 5, tzinfo=timezone.utc)
+    app = create_app(data_dir=tmp_path / 'data', clock=lambda: instant,
+                     settings=RuntimeSettings(backend='sqlite'))
+    with running(app) as base:
+        result = page.request.post(base + '/api/auth/guest?timezone=Asia%2FTaipei')
+        assert result.ok, result.text()
+        headers = {'X-CSRF-Token': result.json()['csrf_token']}
+        result = page.request.post(base + '/api/goals', headers=headers, data={
+            'title': '分日安排的挑戰', 'outcome': '建立自己的練習節奏',
+            'request_id': 'today-schedule', 'deadline': '2026-12-04',
+            'actions': [{'title': title, 'dates': dates} for title, dates in [
+                ('閱讀', ['2026-12-02']), ('書寫', ['2026-12-02']), ('整理', ['2026-12-04']),
+            ]],
+        })
+        assert result.ok, result.text()
+        result = page.request.put(base + '/api/profile', headers=headers, data={
+            'name': '測試小光', 'bio': '建立自己的練習節奏', 'timezone': 'America/Los_Angeles',
+        })
+        assert result.ok, result.text()
+        page.goto(base)
+        expect(page.get_by_role('heading', name='今天 0/2')).to_be_visible()
+        habits = page.get_by_role('list', name='今日安排')
+        expect(habits.get_by_role('listitem')).to_have_count(2)
+        expect(habits.get_by_text('整理')).to_have_count(0)
+        for name, numerator in [('閱讀', 1), ('書寫', 2)]:
+            habits.get_by_role('listitem').filter(has_text=name).get_by_role('button', name='做完了').click()
+            page.locator('#quick-confirm').get_by_role('button', name='確認').click()
+            celebration = page.locator('#celebration')
+            expect(celebration).to_contain_text(f'今天 {numerator}/2')
+            celebration.get_by_role('button', name='繼續').click()
+            expect(page.get_by_role('heading', name=f'今天 {numerator}/2')).to_be_visible()
+        expect(page.get_by_role('link', name='查看目前挑戰')).to_be_visible()
+
+        # 同一目標跨到只有零項排程的日子，保留進行中狀態。
+        instant += timedelta(days=1)
+        page.reload()
+        expect(page.get_by_role('heading', name='今天沒有安排')).to_be_visible()
+        expect(page.get_by_text('今天 0/3')).to_have_count(0)
+        expect(page.get_by_role('button', name='做完了')).to_have_count(0)
+        expect(page.get_by_role('link', name='記錄其他進度')).to_be_visible()
+
+
+def test_completion_review_home_and_streak_repair_on_mobile(page, tmp_path):
+    instant = datetime(2026, 11, 26, 9, tzinfo=timezone.utc)
+    app = create_app(data_dir=tmp_path / 'data', clock=lambda: instant,
+                     settings=RuntimeSettings(backend='sqlite'))
+    evidence_dir = os.environ.get('LIFEWORLD_HOME_LIFECYCLE_ARTIFACTS')
+
+    def capture(name):
+        if evidence_dir:
+            page.screenshot(path=Path(evidence_dir) / f'run21-{name}-390x844.png', animations='disabled')
+
+    with running(app) as base:
+        start_first_goal(page, base)
+        page.get_by_role('button', name='做完了').first.click()
+        page.locator('#quick-confirm').get_by_role('button', name='確認').click()
+        page.locator('#celebration').get_by_role('button', name='繼續').click()
+        # 兩天用完凍結，第三個漏記日才會出現在真實補記詳情。
+        instant += timedelta(days=4)
+        page.emulate_media(reduced_motion='no-preference')
+        page.locator('#nav').get_by_role('link', name='目標', exact=True).click()
+        page.get_by_role('link', name='查看目標 →', exact=True).click()
+        page.locator('#evidence-file').set_input_files({'name': '作品紀念.png', 'mimeType': 'image/png', 'buffer': PNG})
+        page.get_by_role('button', name='上傳佐證').click()
+        expect(page.locator('.photo-grid img')).to_have_count(1)
+        page.locator('#reflection').fill('把一點一點的練習，留成一份可以回看的成果。')
+        page.locator('#complete-form [name=confirmed]').check()
+
+        def fail_read(route):
+            route.fulfill(status=500, json={'error': {'message': '合成讀取失敗'}})
+
+        page.route('**/api/state', fail_read)
+        with page.expect_response('**/api/goals/*/complete') as completed:
+            page.get_by_role('button', name='確認完成並收藏成果').click()
+        assert completed.value.ok, completed.value.text()
+        completion_id = completed.value.json()['completion_id']
+        assert completion_id
+        page.unroute('**/api/state', fail_read)
+        expect(page).to_have_url(re.compile(r'\?review=1$'))
+        review_url = page.url
+        expect(page.get_by_role('heading', name='這段成果，已經收藏。')).to_be_focused()
+        tail = page.locator('.completion-review-end')
+        expect(tail.get_by_role('link', name='開始一個新目標')).to_be_in_viewport(ratio=1)
+        expect(tail.get_by_role('link', name='先回我的世界')).to_be_in_viewport(ratio=1)
+        expect(page.locator('.completion-portrait')).to_have_class(re.compile('completion-portrait--celebrate'))
+        expect(page.locator('.completion-portrait')).to_have_css('animation-name', 'celebration-count')
+        capture('completion-review-end')
+
+        unseen = page.context.new_page()
+        try:
+            unseen.goto(base + '/#world')
+            expect(unseen.get_by_role('link', name='回顧這段成果')).to_have_attribute(
+                'href', '#' + review_url.split('#')[1])
+            expect(unseen.get_by_role('link', name='開始一個新目標')).to_have_count(0)
+        finally:
+            unseen.close()
+
+        tail.get_by_role('link', name='先回我的世界').click()
+        page.reload()
+        home = page.locator('.today-page')
+        expect(home.get_by_role('link', name='開始一個新目標')).to_be_in_viewport(ratio=1)
+        expect(home.get_by_text('你可以暫時離開，但你的世界永遠歡迎你回來。')).to_be_visible()
+        expect(home.get_by_role('link', name='回顧這段成果')).to_have_count(0)
+        cards = home.locator('.today-life-links')
+        record = cards.get_by_role('link', name='記錄生活')
+        notes = cards.get_by_role('link', name='私人筆記')
+        for card, href in [(record, '#record'), (notes, '#private-notes')]:
+            expect(card).to_be_in_viewport(ratio=1)
+            expect(card).to_have_attribute('href', href)
+        assert abs(record.bounding_box()['y'] - notes.bounding_box()['y']) < 1
+        assert record.bounding_box()['x'] < notes.bounding_box()['x']
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+        details = home.locator('.today-status')
+        repair = details.get_by_role('link', name=re.compile('補記'))
+        expect(repair).not_to_be_visible()
+        expect(page.get_by_role('heading', name='待辦與下一步')).to_have_count(0)
+        capture('no-goal-home')
+        details.locator('summary').click()
+        expect(repair).to_be_in_viewport(ratio=1)
+        capture('streak-detail-repair')
+        repair_href = repair.get_attribute('href')
+        assert repair_href.startswith('#record?repair=')
+        repair.click()
+        expect(page.locator('#occurred-at')).to_have_value(repair_href.split('=')[1] + 'T12:00')
+        expect(page.locator('#goal-id')).to_have_value('')
+
+        page.goto(review_url)
+        expect(tail).to_be_visible()
+        expect(page.locator('.completion-portrait')).to_have_css('animation-name', 'none')
+        expect(page.locator('.completion-portrait--celebrate')).to_have_count(0)
+        tail.get_by_role('link', name='先回我的世界').click()
+        record.click()
+        expect(page.locator('#goal-id')).to_have_value('')
+        # 專注記錄期間主導覽隱藏，先從表單的離開入口返回紀錄頁。
+        page.get_by_role('button', name='離開記錄').click()
+        expect(page).to_have_url(re.compile(r'#history$'))
+        page.locator('#nav').get_by_role('link', name='世界', exact=True).click()
+        notes.click()
+        expect(page).to_have_url(re.compile(r'#private-notes$'))

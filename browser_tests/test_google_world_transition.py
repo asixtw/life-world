@@ -77,7 +77,7 @@ def test_existing_world_switch_and_local_cleanup_are_owner_scoped(page,google_ba
     page.locator('#account-button').click();page.get_by_role('button',name='登入以前的世界',exact=True).click();page.locator('#google-discard').check();page.locator('[data-action="google-start"]').click();page.locator('#fixture-google').click()
     expect(page.locator('#account-dialog')).not_to_be_visible()
     expect(page.get_by_role('heading', name='既有正式世界，歡迎回來。')).to_be_visible()
-    expect(page.get_by_text('正在讀取今天的習慣…')).to_be_visible()
+    expect(page.locator('.today-page').get_by_role('status')).to_have_text('正在讀取你的世界…')
     assert len(held_world) == 1
     held_world[0].continue_()
     expect(page.get_by_role('heading', name='今天 0/3')).to_be_visible()

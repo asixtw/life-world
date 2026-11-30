@@ -2,6 +2,7 @@
 
 const CelebrationUI = (() => {
   const seen = new Set();
+  const completionState = new Map();
 
   function claimDisplay(id, storage) {
     if (!id || seen.has(id)) return false;
@@ -13,6 +14,58 @@ const CelebrationUI = (() => {
       // 儲存空間不可用時，同一頁仍只播一次。
     }
     seen.add(id);
+    return true;
+  }
+
+  function storedCompletion(key) {
+    try {
+      return window.localStorage.getItem(key) ?? completionState.get(key);
+    } catch {
+      return completionState.get(key);
+    }
+  }
+
+  function storeCompletion(key, value) {
+    completionState.set(key, value);
+    try {window.localStorage.setItem(key, value);} catch {}
+  }
+
+  // 讀取 API 只有 goal id 與完成時間。用這兩個欄位找回此裝置曾收到的 completion_id。
+  function receiptKey(owner, goalId, confirmedAt) {
+    return `lifeworld:completion:${owner}:${goalId}:${Date.parse(confirmedAt)}`;
+  }
+
+  function rememberCompletion(owner, receipt) {
+    if (receipt.completion_id) {
+      storeCompletion(receiptKey(owner, receipt.goal_id, receipt.confirmed_at), receipt.completion_id);
+    }
+  }
+
+  function completionId(owner, goal) {
+    return storedCompletion(receiptKey(owner, goal.id, goal.completed_at));
+  }
+
+  function reviewedKey(owner, goal) {
+    const id = completionId(owner, goal);
+    return id ? `lifeworld:completion-reviewed:${owner}:${id}` :
+      receiptKey(owner, goal.id, goal.completed_at) + ':reviewed';
+  }
+
+  function isCompletionReviewed(owner, goal) {
+    return !!(storedCompletion(reviewedKey(owner, goal)) ||
+      storedCompletion(receiptKey(owner, goal.id, goal.completed_at) + ':reviewed'));
+  }
+
+  function finishCompletionReview(owner, goal) {
+    storeCompletion(reviewedKey(owner, goal), '1');
+  }
+
+  function claimCompletionAnimation(owner, goal) {
+    const id = completionId(owner, goal);
+    if (!id) return false;
+    const key = `lifeworld:completion-animated:${owner}:${id}`;
+    if (storedCompletion(key)) return false;
+    storeCompletion(key, '1');
     return true;
   }
 
@@ -29,14 +82,14 @@ const CelebrationUI = (() => {
     }
     const quantityLines = (goal?.actions || []).flatMap(action =>
       quantities.has(action.id) ? [`${action.title} +${QuantityUI.format(quantities.get(action.id))}`] : []);
-    const today = `今天 ${TodayUI.completed(activeGoal, world)}/3`;
+    const today = TodayUI.dailyProgress(activeGoal, world)?.label;
     return {
       title: first ? '第一天！' : `連續 ${world.streak.current} 天`,
-      detail: [...quantityLines, today].join(' · '),
+      detail: [...quantityLines, today].filter(Boolean).join(' · '),
     };
   }
 
-  return {claimDisplay, copy};
+  return {claimDisplay, copy, rememberCompletion, isCompletionReviewed, finishCompletionReview, claimCompletionAnimation};
 })();
 
 async function celebrateConfirmation(receipt) {
@@ -69,7 +122,7 @@ async function celebrateConfirmation(receipt) {
       overlay.innerHTML = `
         ${TodayUI.portrait('celebrate')}
         <h2 id="celebration-title" class="${world.streak.current === before + 1 ? 'celebration-increment' : ''}">${esc(copy.title)}</h2>
-        <p>${esc(copy.detail)}</p>
+        ${copy.detail ? `<p>${esc(copy.detail)}</p>` : ''}
         <button type="button" class="primary">繼續</button>`;
       overlay.querySelector('button').onclick = finish;
     } catch (error) {

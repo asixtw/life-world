@@ -33,6 +33,7 @@ let toastTimer; // 保留短暫提示的關閉計時器
 let worldReadSequence = 0;
 let appliedWorldRead = 0;
 let capabilitiesRequest;
+let completionReview;
 const pendingForms = new WeakSet();
 
 function busyControl(control, label = '處理中…') {
@@ -140,6 +141,7 @@ function installIdentity(me) {
   const changed = state.me?.owner_id !== me?.owner_id;
   if (changed || state.csrf !== (me?.csrf_token || '')) state.sessionVersion++;
   if (changed) {
+    leaveCompletionReview();
     // 先保存離開前的本機內容，再清除舊世界及其表單快照。
     ScheduleUI.leave();
     MediaUI.leave();
@@ -159,8 +161,9 @@ async function readWorld({allowWorldReadError=false}={}) {
   const owner = state.me.owner_id;
   const ticket = ++worldReadSequence;
   try {
-    const world = await api('/state');
+    const world = await api('/state', {signal:AbortSignal.timeout?.(15000)});
     if (ticket < appliedWorldRead) return state.world;
+    if (!world?.user?.owner_id || !TodayUI.validWorld(world)) throw new Error('世界資料不完整，請重新讀取。');
     if (world.user.owner_id !== owner) {
       // 同來源另一分頁可能改了 Cookie。先重新核對工作階段及 CSRF，再使用資料。
       const me = await api('/auth/me');
@@ -271,14 +274,17 @@ function profileView(settings) {
 
 function goalForm() { return GoalsUI.form(); } // 分步設定三個習慣與日期。
 function worldView(loading = false) {
-  const w = state.worldReadError ? null : state.world;
-  const today = TodayUI.view(w, state.me.name, loading);
+  const w = !state.worldReadError && TodayUI.validWorld(state.world) ? state.world : null;
+  const today = TodayUI.view(w, state.me.name, loading, state.me.owner_id);
   if (!w) return today;
   const tasks = w.tasks.map(task => `<label class="check-line"><input type="checkbox" data-task="${esc(task.id)}" ${task.done?'checked':''}>${esc(task.title)}</label>`).join('');
-  return today + `<div class="world-extras"><section class="card"><h2>待辦與下一步</h2>${
-    tasks || empty('確認經歷時，可以留下想做的下一步。')}${
-    w.drafts.length ? `<p>有 ${w.drafts.length} 份未確認草稿。${link('history','繼續上次的記錄','text-button')}</p>` : ''}
-    </section>${ConnectionsUI.worldMini()}</div>`;
+  const noGoal = !loading && TodayUI.lifecycle(w, state.me.owner_id).kind === 'no-goal';
+  const taskCard = noGoal && !tasks && !w.drafts.length ? '' :
+    `<section class="card"><h2>待辦與下一步</h2>${tasks || (noGoal ? '' : empty('確認經歷時，可以留下想做的下一步。'))}${
+      w.drafts.length ? `<p>有 ${w.drafts.length} 份未確認草稿。${link('history','繼續上次的記錄','text-button')}</p>` : ''}
+    </section>`;
+  const extras = taskCard + ConnectionsUI.worldMini();
+  return today + (extras ? `<div class="world-extras">${extras}</div>` : '');
 }
 
 function experiencePersonField(legacyPersonId=null,mode='record') { // 主要人物不自動等於參與；新流程以明確角色清單為準。
@@ -478,6 +484,13 @@ async function submitNote(form, fields) {
   }
 }
 async function goalView(goalId,options) { return GoalsUI.detail(goalId, options.localGoalEdit, options.knownGoal); } // 目標與回顧使用同一份正式資料。
+function leaveCompletionReview() {
+  if (!completionReview) return;
+  const {owner, goal} = completionReview;
+  CelebrationUI.finishCompletionReview(owner, goal);
+  completionReview = null;
+}
+
 function resolveBirthRoute(route) {
   if (!state.me?.lumi_hatched) return route;
   // 伺服器的旗標代表首個目標已建立。本機進度決定是否已走完誕生儀式。
@@ -499,6 +512,8 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
     if (sequence !== renderSequence) return;
   }
   route = resolveNotesRoute(resolveBirthRoute(route));
+  // 返回鍵、分頁及尾聲按鈕都經過這裡。只有成功呈現的成果回顧才會被標記。
+  if (completionReview && completionReview.route !== route) leaveCompletionReview();
   const requested = route.split('?')[0];
   const opensWorld = state.me?.lumi_hatched && (['world','welcome'].includes(requested) || requested.startsWith('start/'));
   const loadingWorld = opensWorld && !state.world;
@@ -540,6 +555,9 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   if (path !== 'record') state.editingDraft = false; // 依目前選項或狀態進入對應處理分支
   if (state.route) { PeopleUI.remember(state.route, window.scrollY); ConnectionsUI.remember(state.route, window.scrollY); } // 依目前選項或狀態進入對應處理分支
   ConnectionsUI.ensureOwner(); state.route = route; navigation(path); window.WorldAudio?.route(path); // 執行「依路由載入頁面，以序號防止舊回應覆蓋新畫面」的目前處理步驟
+  const reviewGoal = path.startsWith('goal/') && params.get('review') === '1'
+    ? options.completedGoal || state.world?.goals.find(goal => goal.id === path.split('/')[1] && goal.status === 'completed')
+    : null;
   let html; // 保存目前路由產生的頁面標記
   if (path === 'intro') html = ProductGuideUI.intro();
   else if (path === 'tutorial') html = ProductGuideUI.tutorial();
@@ -550,6 +568,7 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   else if (path === 'birth') html = BirthUI.view(TodayUI.portrait('happy', 430), state.me.owner_id);
   else if (path === 'world') html = worldView(); // 依目前選項或狀態進入對應處理分支
   else if (path === 'goals') html = await GoalsUI.list(); // 目前挑戰與歷史分區顯示。
+  else if (reviewGoal) html = GoalsUI.completionReview(reviewGoal, !state.world.goals.some(GoalsUI.open));
   else if (path.startsWith('goal/')) html = await goalView(path.split('/')[1],options); // 依目前選項或狀態進入對應處理分支
   else if (path === 'record') {state.returnTo=params.get('return')||null; html=recordView();} // 依目前選項或狀態進入對應處理分支
   else if (path.startsWith('review/')) { // 依目前選項或狀態進入對應處理分支
@@ -574,6 +593,15 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   if ((path === 'record' || path.startsWith('review/')) && state.returnTo) html=link(state.returnTo,'返回人物頁','text-button')+html; // 依目前選項或狀態進入對應處理分支
   if (sequence === renderSequence) {
     $('#app').innerHTML = html;
+    if (reviewGoal) {
+      const owner = state.me.owner_id;
+      completionReview = {owner, goal:reviewGoal, route};
+      if (CelebrationUI.claimCompletionAnimation(owner, reviewGoal)) {
+        $('.completion-portrait').classList.add('completion-portrait--celebrate');
+      }
+      window.scrollTo(0, 0);
+      $('#completion-review-title').focus({preventScroll:true});
+    }
     window.ProductGuideUI?.mount(path);
     if (path === 'welcome' && !state.capabilities?.public_gate_closed) window.OnboardingMetrics?.landing();
     if (path.startsWith('start/')) $('#app h1')?.focus();
@@ -1135,8 +1163,13 @@ document.addEventListener('submit', async event => { // 監聽表單提交
     if (form.id === 'complete-form') { // 依目前選項或狀態進入對應處理分支
       const goal = await api('/goals/' + form.dataset.goal); // 等待伺服器完成讀取或保存，再進入下一步
       const body = {expected_revision:GoalsUI.completion()?.revision,evidence_ids:(GoalsUI.completion()?.evidence||goal.evidence).map(e => e.id),confirmed:f.get('confirmed') === 'on',reflection:f.get('reflection') || ''}; // 組合使用者明確提供的 API 提交內容
-      await api('/goals/' + goal.id + '/complete',{method:'POST',body:{...body,request_id:requestId('complete:'+goal.id,body)}}); // 等待伺服器完成讀取或保存，再進入下一步
-      await refresh(); state.dirty = false; await render(); toast('成果已由你確認，這段努力已收藏。'); // 成功保存或明確導覽後清除未保存旗標
+      const receipt = await api('/goals/' + goal.id + '/complete',{method:'POST',body:{...body,request_id:requestId('complete:'+goal.id,body)}});
+      CelebrationUI.rememberCompletion(state.me.owner_id, receipt);
+      // 保存成功後先用回執開啟回顧，避免讀取失敗讓已完成的表單看起來能再送一次。
+      const completedGoal = {...goal, status:receipt.status, completed_at:receipt.confirmed_at,
+        reflection:body.reflection, evidence:goal.evidence.filter(item => receipt.evidence_ids.includes(item.id))};
+      state.world.goals = state.world.goals.map(item => item.id === goal.id ? completedGoal : item);
+      if (form.isConnected) await navigate('goal/' + encodeURIComponent(goal.id) + '?review=1', {completedGoal});
     } // 結束目前回呼、區塊或模組定義
   } catch (error) {showError(error);} // 顯示失敗原因，讓使用者保留內容並重試
   finally {release(); buttons.forEach(button => button.disabled = false); pendingForms.delete(form);}
@@ -1154,6 +1187,7 @@ $('#account-dialog').addEventListener('close', () => {
   $('#account-content').replaceChildren();
 }); // 執行「處理hashchange事件與對應的介面狀態」的目前處理步驟
 window.addEventListener('beforeunload', event => {if (state.dirty) {event.preventDefault(); event.returnValue = '';}}); // 監聽關閉頁面以保護未保存內容
+window.addEventListener('pagehide', leaveCompletionReview);
 window.addEventListener('offline', () => {$('#notice').innerHTML = '<div class="callout error-message">目前離線；尚未送出的內容沒有保存成功。請保留此頁，連線後再試。</div>';}); // 監聽離線狀態並提示保留輸入
 async function start() {
   try {
