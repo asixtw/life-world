@@ -78,6 +78,43 @@ def test_creative_notes_never_change_reality(client, kind):  # 驗證：準備�
     assert state['people'][0]['interaction_count'] == 0  # 斷言準備、模擬與訊息筆記不改正式事實或積分的預期結果
 
 
+def test_body_only_note_preserves_legacy_notes_and_formal_progress(app, client):
+    _, goal = onboard(client)
+    register(client)
+    person = client.post('/api/people', json={'name': '朋友'}).json()
+    d = draft(client, goal)
+    confirmed = client.post('/api/drafts/' + d['id'] + '/confirm', json=confirm_payload(d, person_id=person['id']))
+    assert confirmed.status_code == 201, confirmed.text
+    source = confirmed.json()['experience_id']
+    legacy = client.post('/api/notes', json={
+        'person_id': person['id'], 'kind': 'message', 'title': '舊標題', 'content': '舊筆記原文',
+        'source_experience_ids': [source],
+    })
+    assert legacy.status_code == 201, legacy.text
+    before = client.get('/api/state').json()
+
+    unbound = client.post('/api/notes', json={'content': '記下今天的想法'})
+    bound = client.post('/api/notes', json={'content': '留給自己的備忘', 'person_id': person['id']})
+    assert unbound.status_code == bound.status_code == 201, (unbound.text, bound.text)
+    assert unbound.json()['person_id'] is None
+    assert unbound.json()['title'] == bound.json()['title'] == ''
+    assert client.post('/api/notes', json={'content': '  \n  '}).status_code == 422
+
+    after = client.get('/api/state').json()
+    assert {note['id']: note for note in after['notes']} == {
+        note['id']: note for note in (legacy.json(), unbound.json(), bound.json())
+    }
+    overview = client.get('/api/people/' + person['id'] + '/overview').json()
+    assert {note['id'] for note in overview['notes']} == {legacy.json()['id'], bound.json()['id']}
+    for key in ('experiences', 'streak', 'goals', 'rewards', 'people'):
+        assert after[key] == before[key]
+    with TestClient(app) as other:
+        onboard(other)
+        register(other, 'private_note_other_owner')
+        assert other.get('/api/state').json()['notes'] == []
+        assert other.post('/api/notes', json={'content': '其他帳號', 'person_id': person['id']}).status_code == 404
+
+
 def test_data_survives_new_app_instance(app, client, tmp_path):  # 驗證：重建服務後仍可讀已保存資料
     from app.main import create_app  # 使用正式 App 工廠建立服務或測試實例
     _, goal = onboard(client); d = draft(client, goal)  # 完成訪客、Bio 與第一目標的測試前置流程

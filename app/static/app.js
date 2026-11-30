@@ -25,7 +25,7 @@ const GuestLocalCleanup = (()=>{
 })();
 window.addEventListener('online',()=>GuestLocalCleanup.retry());
 window.addEventListener('focus',()=>GuestLocalCleanup.retry());
-const names = {world:'我的世界','start/goal':'設定目標','start/deadline':'設定期限','start/habits':'設定習慣', goals:'目標花園', record:'記錄經歷', history:'經歷收藏', people:'我的關係', connections:'交會', notes:'私人小劇場', profile:'認識你', 'goal-new':'建立目標', birth:'新的開始', welcome:'歡迎', intro:'認識 Life World', tutorial:'使用教學'}; // 定義主頁面顯示名稱
+const names = {world:'我的世界','start/goal':'設定目標','start/deadline':'設定期限','start/habits':'設定習慣', goals:'目標花園', record:'記錄經歷', history:'經歷收藏', people:'我的關係', connections:'交會', 'private-notes':'私人筆記', profile:'認識你', 'goal-new':'建立目標', birth:'新的開始', welcome:'歡迎', intro:'認識 Life World', tutorial:'使用教學'}; // 定義主頁面顯示名稱
 const dayNames = ['一','二','三','四','五','六','日']; // 以週一到週日的順序顯示星期
 let renderSequence = 0; // 用本次渲染序號拒絕較舊非同步回應覆蓋畫面
 const renderControls = new Map(); // 保存切頁前各表單控制項原本的停用狀態
@@ -241,18 +241,19 @@ function navigation(route) { // 產生主分頁並更新頁面標題
   $('.sidebar').classList.toggle('before-world',!worldAvailable);
   document.body.classList.toggle('before-world',!worldAvailable);
   document.body.classList.toggle('birth-screen',inBirth);
-  const active = /^(person\/|theater\/|source\/|people|connections)/.test(route)?'people':/^(record|review|history|private-notes)/.test(route)?'history':route.startsWith('goal/')||route==='goal-new'?'goals':route; // 找出目前有效分頁或進行中目標
+  const personNotes = route === 'private-notes' && new URLSearchParams(location.hash.split('?')[1]).has('person');
+  const active = personNotes||/^(person\/|source\/|people|connections)/.test(route)?'people':/^(record|review|history|private-notes)/.test(route)?'history':route.startsWith('goal/')||route==='goal-new'?'goals':route; // 找出目前有效分頁或進行中目標
   const tabs = [['world','⌂','世界'],['goals','♧','目標'],['history','▤','紀錄'],['people','◌','關係']];
   $('#nav').innerHTML = worldAvailable ? tabs.map(([key,icon,title]) =>
     `<a class="nav-link ${active===key?'active':''}" href="#${key}" ${active===key?'aria-current="page"':''}><span class="nav-icon" aria-hidden="true">${icon}</span>${title}</a>`).join('') : '';
   const welcome = route === 'welcome' && !state.capabilities?.public_gate_closed;
   document.body.classList.toggle('welcome-screen',welcome);
   $('#about-google').hidden = !!state.capabilities?.google_login_available;
-  $('#page-label').textContent = names[route] || (route.startsWith('person/')?'人物檔案':route.startsWith('source/')?'資訊來源':route.startsWith('theater/')?'人物小劇場':route.startsWith('goal/')?'目標詳情':route==='private-notes'?'私人草稿箱':'核對經歷');
+  $('#page-label').textContent = names[route] || (route.startsWith('person/')?'人物檔案':route.startsWith('source/')?'資訊來源':route.startsWith('goal/')?'目標詳情':'核對經歷');
   $('#account-button').textContent = state.me?.status==='guest' ? '訪客模式' : (state.me?.name?.slice(0,1) || '○');
 } // 結束目前回呼、區塊或模組定義
 function welcomeView() {
-  if(state.capabilities?.public_gate_closed)return `<section class="hero"><div class="hero-copy"><h1>Life World</h1><p>讓真實的一小步，成為你的世界。</p><p>記下經歷、整理想法，讓目標與重要的人逐漸連起來。</p><div class="button-row">${button('entry-guest','不用註冊，先開始')}${button('entry-google','Google 登入','secondary')}${button('entry-email','Email 註冊／登入','secondary')}${button('entry-test','專用測試帳密登入','text-button')}</div><p class="callout" role="status">資料保存服務準備中，目前不接受個人資料。你可以查看入口流程；尚未建立帳號、登入或保存世界。</p><p>目標與三個習慣 · 經歷與人工確認 · 人物小劇場 · Lumi陪伴</p></div>${lumi('welcome')}</section>`;
+  if(state.capabilities?.public_gate_closed)return `<section class="hero"><div class="hero-copy"><h1>Life World</h1><p>讓真實的一小步，成為你的世界。</p><p>記下經歷、整理想法，讓目標與重要的人逐漸連起來。</p><div class="button-row">${button('entry-guest','不用註冊，先開始')}${button('entry-google','Google 登入','secondary')}${button('entry-email','Email 註冊／登入','secondary')}${button('entry-test','專用測試帳密登入','text-button')}</div><p class="callout" role="status">資料保存服務準備中，目前不接受個人資料。你可以查看入口流程；尚未建立帳號、登入或保存世界。</p><p>目標與三個習慣 · 經歷與人工確認 · Lumi陪伴</p></div>${lumi('welcome')}</section>`;
   return `<div class="welcome"><section class="hero"><div class="hero-copy"><h1>從一顆目標蛋，開始你的故事。</h1><p>記下真實的努力，收集成長的痕跡。建立第一個目標後，新的陪伴也將誕生。</p><div class="button-row">${button('guest','開始我的目標')}<a href="#login" class="text-button" data-action="login-dialog">我已經有帳號</a></div></div>${lumi('welcome')}</section><p class="small muted">訪客模式：資料先存在這個瀏覽器。</p></div>`;
 }
 function profileView(settings) {
@@ -273,12 +274,9 @@ function worldView(loading = false) {
   return today + `<div class="world-extras"><section class="card"><h2>待辦與下一步</h2>${
     tasks || empty('確認經歷時，可以留下想做的下一步。')}${
     w.drafts.length ? `<p>有 ${w.drafts.length} 份未確認草稿。${link('history','繼續上次的記錄','text-button')}</p>` : ''}
-    ${link('people?view=cards','人物劇場','text-button')}</section>${ConnectionsUI.worldMini()}</div>`;
+    </section>${ConnectionsUI.worldMini()}</div>`;
 }
 
-function personField(selected = null) { // 產生選填人物欄位與訪客升級入口
-  return `<div class="field"><label for="person-id">關聯人物（選填）</label><select id="person-id" name="person_id"><option value="">不關聯人物</option>${options(state.world.people, selected, 'name')}${state.me.status === 'guest' ? '<option value="__upgrade">建立帳號，再新增／關聯人物…</option>' : ''}</select>${button('new-person','＋ 新增人物','text-button')}</div>`; // 組合「產生選填人物欄位與訪客升級入口」所需的畫面或提交資料
-} // 結束目前回呼、區塊或模組定義
 function experiencePersonField(legacyPersonId=null,mode='record') { // 主要人物不自動等於參與；新流程以明確角色清單為準。
   const old=state.world.people.find(p=>p.id===legacyPersonId);
   return `<input type="hidden" id="person-id" name="person_id" value="">${mode!=='record'?'<p>這次有和誰互動，或在原文提到誰嗎？沒有可直接略過。</p>':''}${old?`<p class="callout">原先關聯：${esc(old.name)}。請在下方重新核對參與、直接互動或原文提及；不會自動推定出席。</p>`:''}${state.me.status==='registered'&&mode!=='record'?`<div class="button-row">${button('choose-experience-person','選擇既有人物','secondary')}${button('new-person','＋ 新增人物','text-button')}</div>`:''}`;
@@ -310,12 +308,78 @@ function historyView() { // 列出已確認經歷與可接續草稿
     ? button('retry-draft-media-cleanup','重試已刪草稿的本機素材清理','text-button')
     : '';
   const experiences = filter ? w.experiences.filter(e => e.person_id === filter) : w.experiences; // 保存「experiences」供此流程接續使用
-  return `${heading('收藏每一段真實。','所有已確認的經歷，都帶著原始記錄與發生時間。',link('record','＋ 新的經歷','primary'))}${w.drafts.length && !filter ? `<section class="space-bottom"><div class="section-title"><h2>等待你的確認</h2><span class="tag">草稿不計分</span></div><div class="card">${w.drafts.map(d => `<div class="list-item"><div class="item-main"><h3>${esc(d.raw_text.slice(0,65))}</h3><p>${esc(time(d.occurred_at))} · revision ${d.revision}</p></div>${link('review/' + d.id,'繼續核對 →','text-button')}<button type="button" class="text-button" data-action="delete-saved-draft" data-id="${esc(d.id)}">刪除草稿</button></div>`).join('')}</div></section>` : ''}<div class="button-row space-bottom">${link('private-notes','私人筆記／草稿箱','secondary')}${retryCleanup}</div><div class="stack">${experiences.length ? experiences.map(e => `<article class="card"><div class="section-title"><span class="tag">已確認並保存</span><span class="small muted">${esc(time(e.occurred_at))}</span></div><p class="record-content">${esc(e.summary)}</p><details><summary class="small muted">查看原始紀錄</summary><div class="raw-source space-top">${esc(e.raw_text)}</div></details>${link('media-sources/'+e.draft_id,'查看此裝置的素材','text-button')}<p class="record-meta">${esc(w.goals.find(g => g.id === e.goal_id)?.title || '獨立經歷')} · ${esc(w.people.find(p => p.id === e.person_id)?.name || '未關聯人物')}<br>提交保存於 ${esc(time(e.created_at))}</p>${state.me.status==='registered'?'<button type="button" class="text-button" data-cx="manage" data-id="'+esc(e.id)+'">整理／查看交會來源</button>':''}</article>`).join('') : `<div class="card">${empty('這裡還沒有正式經歷。先記下一次真實行動吧。')}</div>`}</div>`; // 組合「列出已確認經歷與可接續草稿」所需的畫面或提交資料
+  return `${heading('收藏每一段真實。','所有已確認的經歷，都帶著原始記錄與發生時間。',link('record','＋ 新的經歷','primary'))}${w.drafts.length && !filter ? `<section class="space-bottom"><div class="section-title"><h2>等待你的確認</h2><span class="tag">草稿不計分</span></div><div class="card">${w.drafts.map(d => `<div class="list-item"><div class="item-main"><h3>${esc(d.raw_text.slice(0,65))}</h3><p>${esc(time(d.occurred_at))} · revision ${d.revision}</p></div>${link('review/' + d.id,'繼續核對 →','text-button')}<button type="button" class="text-button" data-action="delete-saved-draft" data-id="${esc(d.id)}">刪除草稿</button></div>`).join('')}</div></section>` : ''}<div class="button-row space-bottom">${link('private-notes','私人筆記','text-button')}${retryCleanup}</div><div class="stack">${experiences.length ? experiences.map(e => `<article class="card"><div class="section-title"><span class="tag">已確認並保存</span><span class="small muted">${esc(time(e.occurred_at))}</span></div><p class="record-content">${esc(e.summary)}</p><details><summary class="small muted">查看原始紀錄</summary><div class="raw-source space-top">${esc(e.raw_text)}</div></details>${link('media-sources/'+e.draft_id,'查看此裝置的素材','text-button')}<p class="record-meta">${esc(w.goals.find(g => g.id === e.goal_id)?.title || '獨立經歷')} · ${esc(w.people.find(p => p.id === e.person_id)?.name || '未關聯人物')}<br>提交保存於 ${esc(time(e.created_at))}</p>${state.me.status==='registered'?'<button type="button" class="text-button" data-cx="manage" data-id="'+esc(e.id)+'">整理／查看交會來源</button>':''}</article>`).join('') : `<div class="card">${empty('這裡還沒有正式經歷。先記下一次真實行動吧。')}</div>`}</div>`; // 組合「列出已確認經歷與可接續草稿」所需的畫面或提交資料
 } // 結束目前回呼、區塊或模組定義
-function notesView() { // 列出既有無人物私人草稿與筆記
-  const selected = new URLSearchParams(location.hash.split('?')[1] || '').get('person'); // 保存「selected」供此流程接續使用
-  return `${heading('先練習，再相遇。','這裡是你的私人筆記。模擬不是事實，草稿不代表已送達。')}<div class="grid"><form id="note-form" class="card"><div class="field"><label for="note-kind">這次想做什麼？</label><select id="note-kind" name="kind"><option value="preparation">見面前準備</option><option value="simulation">情境演練筆記</option><option value="message">傳達心意草稿</option></select></div>${personField(selected)}<div class="field"><label for="note-title">標題</label><input id="note-title" name="title" maxlength="160" required placeholder="下一次見面，我想…"></div><div class="field"><label for="note-content">私人內容</label><textarea id="note-content" name="content" required maxlength="20000" placeholder="寫下你的想法、準備或模擬台詞"></textarea></div><div class="callout">不會增加真實互動次數、行動進度或積分；也不會自動發送訊息。目前不提供生成式 AI 多輪演練。</div><button class="primary">保存私人筆記</button></form><div class="stack">${state.world.notes.length ? state.world.notes.map(n => `<article class="card note-card"><span class="tag gold">${{preparation:'私人準備',simulation:'模擬內容，非真人發言',message:'訊息草稿，尚未送出'}[n.kind]}</span><h3 class="space-top">${esc(n.title)}</h3><p class="record-content">${esc(n.content)}</p><p class="record-meta">${esc(time(n.created_at))}</p></article>`).join('') : `<div class="card">${empty('讓想說的話，先有一個安靜的位置。')}</div>`}</div></div>`; // 組合「列出既有無人物私人草稿與筆記」所需的畫面或提交資料
-} // 結束目前回呼、區塊或模組定義
+function resolveNotesRoute(route) {
+  const [path, query] = route.split('?');
+  if (path !== 'notes' && !path.startsWith('theater/')) return route;
+  // 舊網址只承接人物與返回位置，舊用途連結也開啟同一個純文字表單。
+  const params = new URLSearchParams(query);
+  if (path.startsWith('theater/')) params.set('person', path.slice('theater/'.length));
+  else if (!params.get('person')) params.delete('person');
+  params.delete('mode');
+  const destination = 'private-notes' + (params.size ? '?' + params : '');
+  history.replaceState(null, '', '#' + destination);
+  return destination;
+}
+function notesView(params) {
+  const {people, notes} = state.world;
+  const personId = params.get('person');
+  const person = people.find(p => p.id === personId);
+  if (params.has('person') && !person) {
+    return `<div class="narrow">${heading('私人筆記', '找不到這位人物。人物可能已移除，或不屬於目前帳號。')}
+      ${link('people?view=cards', '返回關係', 'secondary')}</div>`;
+  }
+  // 返回連結只承接同一人物卡的分頁和列表上下文。
+  const requestedBack = params.get('return') || '';
+  const backPath = requestedBack.split('?')[0];
+  const personRoute = person ? 'person/' + person.id : '';
+  const back = person
+    ? ([personRoute, 'persons/' + person.id].includes(backPath) ? requestedBack : personRoute)
+    : 'history';
+  const visibleNotes = person ? notes.filter(note => note.person_id === person.id) : notes;
+  const cards = visibleNotes.map(note => {
+    const personName = person ? '' : people.find(p => p.id === note.person_id)?.name;
+    const legacyStatus = {simulation:'模擬內容，非真人發言', message:'訊息草稿，尚未送出'}[note.kind];
+    const sourceCount = note.source_experience_ids.length;
+    const details = [personName, legacyStatus, sourceCount ? `引用 ${sourceCount} 筆來源` : '', time(note.created_at)];
+    return `<article class="card note-card">${note.title ? `<h3>${esc(note.title)}</h3>` : ''}
+      <p class="record-content">${esc(note.content)}</p><p class="record-meta">${esc(details.filter(Boolean).join(' · '))}</p></article>`;
+  }).join('');
+
+  return `<div class="narrow">
+    ${link(back, person ? '返回人物頁' : '返回紀錄', 'text-button')}
+    ${heading('私人筆記', '僅存在你的帳號內，不計入正式紀錄或連勝')}
+    <form id="note-form" class="card">
+      ${person ? `<p class="small muted">關聯人物：${esc(person.name)}</p><input type="hidden" name="person_id" value="${esc(person.id)}">` : ''}
+      <div class="field"><label for="note-content">筆記內容</label><textarea id="note-content" name="content" required maxlength="20000" placeholder="寫下想留給自己的話…"></textarea></div>
+      <button class="primary">保存私人筆記</button>
+    </form>
+    <section class="space-top" aria-labelledby="saved-notes-heading">
+      <h2 id="saved-notes-heading">已保存的筆記</h2>
+      <div class="stack">${cards || empty('還沒有私人筆記。')}</div>
+    </section>
+  </div>`;
+}
+async function saveNote(form, fields) {
+  const content = fields.get('content').trim();
+  if (!content) throw new Error('請輸入筆記內容。');
+  const personId = fields.get('person_id');
+  const body = personId ? {content, person_id:personId} : {content};
+  const editor = form.elements.content;
+  editor.readOnly = true;
+  try {
+    const note = await api('/notes', {method:'POST', body});
+    // 已保存的回應直接更新清單，避免另一次讀取失敗被當成保存失敗。
+    state.world.notes = [note, ...state.world.notes.filter(item => item.id !== note.id)];
+    if (!form.isConnected) return;
+    state.dirty = false;
+    await render();
+    toast('私人筆記已保存。');
+  } finally {
+    editor.readOnly = false;
+  }
+}
 async function goalView(goalId,options) { return GoalsUI.detail(goalId, options.localGoalEdit, options.knownGoal); } // 目標與回顧使用同一份正式資料。
 function resolveBirthRoute(route) {
   if (!state.me?.lumi_hatched) return route;
@@ -337,7 +401,7 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
     installIdentity(await api('/auth/me'));
     if (sequence !== renderSequence) return;
   }
-  route = resolveBirthRoute(route);
+  route = resolveNotesRoute(resolveBirthRoute(route));
   const requested = route.split('?')[0];
   const opensWorld = state.me?.lumi_hatched && (['world','welcome'].includes(requested) || requested.startsWith('start/'));
   const loadingWorld = opensWorld && !state.world;
@@ -348,7 +412,7 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
     $('#app').innerHTML = worldView(true);
   }
   const requiresData = state.me?.lumi_hatched && !['birth','profile','intro','tutorial'].includes(requested);
-  const syncOverview = ['world','goals','goal-new'].includes(requested) && state.route !== route;
+  const syncOverview = ['world','goals','goal-new','private-notes'].includes(requested) && state.route !== route;
   if (requiresData && !options.localGoalEdit && (options.reloadWorld ||
       !state.world || (!options.reuseWorld && syncOverview))) {
     if (!loadingWorld) navigation(requested);
@@ -359,8 +423,6 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   let params = new URLSearchParams(route.split('?')[1] || ''); // 解析目前路由的查詢參數
   if (route.startsWith('history?') && params.get('person')) { // 依目前選項或狀態進入對應處理分支
     route = 'person/' + params.get('person') + '?tab=history'; history.replaceState(null, '', '#' + route); // 執行「依路由載入頁面，以序號防止舊回應覆蓋新畫面」的目前處理步驟
-  } else if (route.split('?')[0] === 'notes') { // 依目前選項或狀態進入對應處理分支
-    route = params.get('person') ? 'theater/' + params.get('person') : 'private-notes'; history.replaceState(null, '', '#' + route); // 執行「依路由載入頁面，以序號防止舊回應覆蓋新畫面」的目前處理步驟
   } // 結束目前回呼、區塊或模組定義
   const page = route.split('?')[0];
   if (!state.me) {
@@ -408,10 +470,9 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   else if (path === 'people' || path === 'connections') html = params.get('view')==='cards' ? await PeopleUI.renderPeople() : await ConnectionsUI.render(); // 交會取代星圖，收藏冊維持人物管理
   else if (path.startsWith('person/')) html = await PeopleUI.renderPerson(path.split('/')[1],params.get('tab')||'overview'); // 依目前選項或狀態進入對應處理分支
   else if (path.startsWith('source/')) html = await PeopleUI.renderEvidence(path.split('/')[1],path.split('/')[2]); // 依目前選項或狀態進入對應處理分支
-  else if (path.startsWith('theater/')) html = await PeopleUI.renderTheater(path.split('/')[1],params.get('mode')||''); // 依目前選項或狀態進入對應處理分支
   else if (path.startsWith('media-sources/')) html = `<div class="narrow">${heading('此裝置的原始素材','素材未同步至其他裝置，這裡的編輯不會改動正式經歷。')}${link('history','返回經歷收藏','secondary')}<div id="media-panel"></div></div>`;
   else if (path === 'history') html = '<div id="media-local-drafts"></div>'+historyView(); // 依目前選項或狀態進入對應處理分支
-  else if (path === 'private-notes') html = notesView(); // 依目前選項或狀態進入對應處理分支
+  else if (path === 'private-notes') html = notesView(params); // 依目前選項或狀態進入對應處理分支
   else html = worldView(); // 處理前述條件不成立時的替代流程
   if ((path === 'record' || path.startsWith('review/')) && state.returnTo) html=link(state.returnTo,'返回人物頁','text-button')+html; // 依目前選項或狀態進入對應處理分支
   if (sequence === renderSequence) {
@@ -455,7 +516,7 @@ function publicEntryView(mode='choose') {
   if(mode==='guest')content='<h2 id="account-heading">訪客體驗</h2><p>開始後會依序介紹自己、建立目標及三個習慣，再記錄經歷。</p><p>訪客世界須連線到保存服務；清除Cookie或登出後無法自行恢復。升級正式帳號後才能跨裝置回訪，既有世界不會只憑相同Email自動合併。</p><button class="primary" disabled>開始建立訪客世界</button>';
   else if(mode==='google')content='<h2 id="account-heading">Google 登入</h2><p>用Google帳號建立或回到自己的世界；也可在訪客體驗後明確選擇升級，保留原世界。</p><p>資料服務就緒後才開始Google驗證，目前不會開啟Google視窗或傳送登入資料。</p><button class="primary" disabled>繼續使用 Google 登入</button>';
   else if(mode==='email')content='<h2 id="account-heading">Email 註冊／登入</h2><p>一般Email帳密註冊與登入尚未開放。將在Email驗證、密碼重設與帳號恢復流程完成後提供；所有正式登入方式使用相同核心功能。</p><label>Email<input type="email" disabled autocomplete="off" placeholder="尚未開放，請勿輸入個人資料"></label><button disabled>建立或登入Email帳號</button>';
-  else if(mode==='test')content='<h2 id="account-heading">專用測試帳密登入</h2><p>使用管理者提供的專用帳密。資料服務就緒後可操作同一套目標、AI與人物劇場；不會公開測試世界。</p><label>測試帳號<input id="entry-username" disabled autocomplete="off" placeholder="資料服務尚未開放"></label><label>密碼<input id="entry-password" type="password" disabled autocomplete="off" placeholder="目前不收集密碼"></label><button disabled>登入我的世界</button>';
+  else if(mode==='test')content='<h2 id="account-heading">專用測試帳密登入</h2><p>使用管理者提供的專用帳密。資料服務就緒後可操作同一套目標與紀錄流程；不會公開測試世界。</p><label>測試帳號<input id="entry-username" disabled autocomplete="off" placeholder="資料服務尚未開放"></label><label>密碼<input id="entry-password" type="password" disabled autocomplete="off" placeholder="目前不收集密碼"></label><button disabled>登入我的世界</button>';
   else content=`<h2 id="account-heading">進入你的世界</h2><div class="button-row">${button('entry-guest','不用註冊，先開始')}${button('entry-google','Google 登入','secondary')}${button('entry-email','Email 註冊／登入','secondary')}${button('entry-test','專用測試帳密登入','text-button')}</div>`;
   dialog(content+intro+`<div class="button-row">${button('entry-retry','重試服務連線','secondary')}${button('close-account','關閉入口','text-button')}</div>`);
 }
@@ -473,13 +534,15 @@ async function retryPublicEntry() {
 }
 function accountView(mode = 'account') { // 顯示帳號、升級或登入表單
   const profileControl = state.me ? '<a class="text-button" href="#profile?settings=1" data-action="edit-profile">編輯個人資料</a>' : '';
+  const notesControl = mode === 'account' && state.me?.lumi_hatched
+    ? '<a class="text-button" href="#private-notes" data-action="account-private-notes">私人筆記</a>' : '';
   if(state.capabilities?.public_gate_closed){publicEntryView();return;}
   const aiUsageControl=state.me?.status==='registered' && state.capabilities?.ai_available?button('ai-usage','AI 額度與收據','text-button'):'';
   const memoryControl=state.me && state.capabilities?.relationship_memory_available?button('memory-settings','個人化資料與記憶','text-button'):'';
   if (state.capabilities?.google_login_available && mode!=='test-login' && !(mode==='account' && state.me?.status==='registered')) {
     const upgrade=state.me?.status==='guest' && mode!=='login';
     const consent=!upgrade && (!state.me || state.me.status==='guest');
-    dialog(`<h2 id="account-heading">${upgrade?'保存或切換你的世界':'登入以前的世界'}</h2><p>${upgrade?'保存目前世界會綁定Google，保留原本目標、草稿、經歷、進度與獎勵。':'只登入已綁定的Google世界；找不到時不會建立新帳號或放棄訪客資料。'}</p>${consent?`<p class="callout">兩個世界不會合併。成功切換後，原訪客世界將進入待清除程序，至少14天後才符合永久清除條件；目前不提供恢復功能。</p><label class="google-consent" for="google-discard"><input id="google-discard" type="checkbox">我確認成功登入後放棄目前訪客世界及其本機媒體草稿</label>`:''}<div class="google-primary-actions"><button type="button" class="primary" data-action="google-start" data-mode="${upgrade?'upgrade':'login'}">${upgrade?'保存目前世界':'繼續使用 Google 登入'}</button>${upgrade?button('google-login-existing','登入以前的世界','secondary'):''}</div><p id="google-status" role="status" aria-live="polite">尚未開始驗證，訪客資料保持不變。</p><div id="google-button"></div><div class="account-dialog-tools">${button('google-cancel','取消Google驗證','text-button')}${button('google-reconcile','核對登入結果','text-button')}${state.capabilities?.password_login_available?button('test-login-dialog','測試帳號登入','secondary'):''}${profileControl}${memoryControl}${aiUsageControl}${button('retry-guest-cleanup','重試清除已離開的訪客草稿','text-button')}${state.me?button('logout','登出','secondary'):''}</div>`);
+    dialog(`<h2 id="account-heading">${upgrade?'保存或切換你的世界':'登入以前的世界'}</h2><p>${upgrade?'保存目前世界會綁定Google，保留原本目標、草稿、經歷、進度與獎勵。':'只登入已綁定的Google世界；找不到時不會建立新帳號或放棄訪客資料。'}</p>${consent?`<p class="callout">兩個世界不會合併。成功切換後，原訪客世界將進入待清除程序，至少14天後才符合永久清除條件；目前不提供恢復功能。</p><label class="google-consent" for="google-discard"><input id="google-discard" type="checkbox">我確認成功登入後放棄目前訪客世界及其本機媒體草稿</label>`:''}<div class="google-primary-actions"><button type="button" class="primary" data-action="google-start" data-mode="${upgrade?'upgrade':'login'}">${upgrade?'保存目前世界':'繼續使用 Google 登入'}</button>${upgrade?button('google-login-existing','登入以前的世界','secondary'):''}</div><p id="google-status" role="status" aria-live="polite">尚未開始驗證，訪客資料保持不變。</p><div id="google-button"></div><div class="account-dialog-tools">${button('google-cancel','取消Google驗證','text-button')}${button('google-reconcile','核對登入結果','text-button')}${state.capabilities?.password_login_available?button('test-login-dialog','測試帳號登入','secondary'):''}${profileControl}${notesControl}${memoryControl}${aiUsageControl}${button('retry-guest-cleanup','重試清除已離開的訪客草稿','text-button')}${state.me?button('logout','登出','secondary'):''}</div>`);
     return;
   }
   if(mode==='test-login'){if(!state.capabilities?.password_login_available)throw new Error('測試帳號登入尚未啟用。');mode='login';}
@@ -488,7 +551,7 @@ function accountView(mode = 'account') { // 顯示帳號、升級或登入表單
   if(alpha && mode==='login' && !state.capabilities.accounts_available)throw new Error('Alpha預建帳號登入尚未啟用。');
   if (mode === 'account' && !state.me) mode = 'login'; // 依目前選項或狀態進入對應處理分支
   if (mode === 'account') { // 依目前選項或狀態進入對應處理分支
-    dialog(`<h2 id="account-heading">${esc(state.me.name || '你的世界')}</h2><p class="account-state">${state.me.status === 'guest' ? '訪客模式 · 此瀏覽器工作階段保存' : (state.me.username?'Life World 帳號：'+esc(state.me.username):'已登入 · 私人世界保存中')}</p><p class="small muted">資料儲存於目前連線的服務。登出會撤銷這個工作階段，不會刪除已保存資料。${state.dirty ? '登出時可選擇保存草稿、捨棄未保存修改或繼續編輯。' : ''}</p><div class="button-row">${state.me.status === 'guest' && state.capabilities?.registration_available ? button('claim-dialog','建立帳號，保存世界') : ''}${button('login-dialog','登入其他帳號','secondary')}<label><input id="clear-local-media" type="checkbox">登出後清除此瀏覽器目前世界的媒體草稿（不刪除伺服器資料）</label>${button('logout','登出','danger', '')}${profileControl}${memoryControl}${aiUsageControl}</div>`); // 執行「顯示帳號、升級或登入表單」的目前處理步驟
+    dialog(`<h2 id="account-heading">${esc(state.me.name || '你的世界')}</h2><p class="account-state">${state.me.status === 'guest' ? '訪客模式 · 此瀏覽器工作階段保存' : (state.me.username?'Life World 帳號：'+esc(state.me.username):'已登入 · 私人世界保存中')}</p><p class="small muted">資料儲存於目前連線的服務。登出會撤銷這個工作階段，不會刪除已保存資料。${state.dirty ? '登出時可選擇保存草稿、捨棄未保存修改或繼續編輯。' : ''}</p><div class="button-row">${state.me.status === 'guest' && state.capabilities?.registration_available ? button('claim-dialog','建立帳號，保存世界') : ''}${button('login-dialog','登入其他帳號','secondary')}<label><input id="clear-local-media" type="checkbox">登出後清除此瀏覽器目前世界的媒體草稿（不刪除伺服器資料）</label>${button('logout','登出','danger', '')}${profileControl}${notesControl}${memoryControl}${aiUsageControl}</div>`); // 執行「顯示帳號、升級或登入表單」的目前處理步驟
   } else { // 處理前述條件不成立時的替代流程
     const claim = mode === 'claim'; // 判斷目前顯示建立帳號或登入表單
     dialog(`<h2 id="account-heading">${claim ? '為你的世界，建立帳號。' : '歡迎回到你的世界。'}</h2><p class="small muted">${claim ? '目標、經歷與草稿仍屬於原本的你；升級後可使用人物功能。' : (alpha?'使用管理者提供的預建帳號；不會自動建立新帳號。':'登入目前服務已建立的帳號。')}</p><form id="${claim ? 'claim' : 'login'}-form"><div class="field"><label for="username">${alpha?'預建帳號名稱':'Life World 帳號名稱'}</label><input id="username" name="username" autocomplete="username" required pattern="[a-zA-Z0-9_]{3,30}" placeholder="3–30 字英數或底線"></div><div class="field"><label for="password">密碼</label><input id="password" name="password" type="password" minlength="${claim ? 10 : 1}" maxlength="128" autocomplete="${claim ? 'new-password' : 'current-password'}" required placeholder="${claim ? '至少 10 個字元' : '你的密碼'}"></div><div id="guest-conflict"></div><button class="primary">${claim ? '建立帳號，繼續原本的操作' : '登入我的世界'}</button></form><div class="callout">${alpha?'僅預建帳號可跨裝置回讀；忘記密碼請聯絡管理者，沒有自助註冊或密碼找回。':'目前沒有驗證信或自助密碼找回服務；需要協助時請聯絡管理者。'}</div>`); // 執行「顯示帳號、升級或登入表單」的目前處理步驟
@@ -828,7 +891,7 @@ document.addEventListener('click', async event => { // 監聽點擊
   const target = event.target.closest('[data-action],g[data-person],button[data-person]'); if (!target) return; // 取得本次操作的控制項或合併主要事件
   if(target.disabled || target.getAttribute('aria-busy') === 'true') return;
   const action = target.dataset.action;
-  if (['login-dialog','edit-profile'].includes(action) && target.matches('a')) event.preventDefault();
+  if (['login-dialog','edit-profile','account-private-notes'].includes(action) && target.matches('a')) event.preventDefault();
   const release = busyControl(target, action === 'guest' ? '正在準備…' : undefined);
   try { // 包住可能失敗的讀寫並交由錯誤分支處理
     if(action==='logout-retry'){await revokeSession();return;}
@@ -841,12 +904,14 @@ document.addEventListener('click', async event => { // 監聽點擊
       const me = await startGuest();
       navigate(me.lumi_hatched ? 'world' : me.status === 'guest' ? 'start/goal' : me.bio ? 'goal-new' : 'profile');
     }
-    if (action === 'edit-profile') {
-      if (state.dirty) leaveDialog('profile?settings=1');
+    if (action === 'edit-profile' || action === 'account-private-notes') {
+      const destination = target.hash.slice(1);
+      if (state.dirty && destination !== state.route) leaveDialog(destination);
       else {
         $('#account-dialog').close();
-        navigate('profile?settings=1');
+        if (destination !== state.route) navigate(destination);
       }
+      return;
     }
     if (action === 'account') accountView(); // 開啟帳號設定
     if(action==='test-login-dialog')accountView('test-login');
@@ -887,7 +952,7 @@ document.addEventListener('click', async event => { // 監聽點擊
     }
     if(action==='memory-settings'){
       const prefs=await api('/personalization');
-      dialog(`<h2 id="account-heading">個人化資料與記憶</h2><p>只使用你已確認的經歷、人物來源及明示偏好。用於建議與私人劇場，不代表真人性格，不自動納入模型訓練。</p><label><input id="memory-enabled" type="checkbox" ${prefs.enabled?'checked':''}>啟用來源可追溯的個人化記憶</label><label>摘要偏好<select id="memory-style"><option value="concise">簡潔</option><option value="detailed">詳細</option></select></label><p>修正或撤回來源後，下次AI請求會重新驗證；停用或刪除會清除衍生特徵，不刪除原經歷。</p>${button('memory-save','保存設定')}${button('memory-delete','刪除個人化資料','danger')}`);
+      dialog(`<h2 id="account-heading">個人化資料與記憶</h2><p>只使用你已確認的經歷、人物來源及明示偏好。用於個人化建議，不代表真人性格，不自動納入模型訓練。</p><label><input id="memory-enabled" type="checkbox" ${prefs.enabled?'checked':''}>啟用來源可追溯的個人化記憶</label><label>摘要偏好<select id="memory-style"><option value="concise">簡潔</option><option value="detailed">詳細</option></select></label><p>修正或撤回來源後，下次AI請求會重新驗證；停用或刪除會清除衍生特徵，不刪除原經歷。</p>${button('memory-save','保存設定')}${button('memory-delete','刪除個人化資料','danger')}`);
       $('#memory-style').value=prefs.preferences.summary_style||'concise';return;
     }
     if(action==='memory-save'){await api('/personalization',{method:'PUT',body:{enabled:$('#memory-enabled').checked,preferences:{summary_style:$('#memory-style').value}}});$('#account-dialog').close();toast('已保存個人化設定。');return;}
@@ -963,7 +1028,7 @@ document.addEventListener('submit', async event => { // 監聽表單提交
         throw error; // 執行「處理submit事件與對應的介面狀態」的目前處理步驟
       } // 結束目前回呼、區塊或模組定義
     } // 結束目前回呼、區塊或模組定義
-    if (form.id === 'note-form') {const body = Object.fromEntries(f); body.person_id ||= null; await api('/notes',{method:'POST',body}); await refresh(); state.dirty = false; await render(); toast('私人筆記已保存，不計入真實成果。');} // 成功保存或明確導覽後清除未保存旗標
+    if (form.id === 'note-form') await saveNote(form, f);
     if (form.id === 'upload-form') {await api('/goals/' + form.dataset.goal + '/evidence',{method:'POST',body:f}); await refreshKeepingForm(); toast('佐證已上傳並可回讀。');} // 等待伺服器完成讀取或保存，再進入下一步
     if (form.id === 'complete-form') { // 依目前選項或狀態進入對應處理分支
       const goal = await api('/goals/' + form.dataset.goal); // 等待伺服器完成讀取或保存，再進入下一步

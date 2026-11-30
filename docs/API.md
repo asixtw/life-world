@@ -83,7 +83,7 @@
 | POST | `/goals/{id}/evidence` | multipart 圖片上傳，欄位 `file` |
 | GET | `/evidence/{id}` | 通過 owner 驗證的圖片內容 |
 | POST | `/goals/{id}/complete` | 引用證據並明確手動確認成果 |
-| POST | `/notes` | 保存私人準備／演練／訊息筆記 |
+| POST | `/notes` | 保存私人筆記，最簡輸入 `{ "content": "正文" }` |
 
 ## 認證
 
@@ -138,7 +138,7 @@ Cookie `lw_session` 為 HttpOnly。先呼叫 guest 或 login，再以回傳 `csr
 
 經歷 Confirm 增加 interaction_type（預設 unknown）、interaction_event_id（關聯同一次互動）、person_updates（只有 selected=true 才更新的四維度候選）。人物資訊、互動、經歷與積分共用交易及 owner 驗證；舊請求的預設欄位不改動原去重指紋。
 
-私人筆記增加 source_experience_ids；來源由後端檢查。筆記、模擬與訊息草稿不呼叫真實經歷確認與記帳。
+`POST /api/notes` 的 `content` 為 1–20000 字的非空白正文，可選填 `person_id`。省略 `kind` 時沿用既有 `preparation` 分類，省略 `title` 時保存為空字串。舊呼叫仍可提供 `kind`、`title` 和 `source_experience_ids`，後端驗證人物與來源權限。`GET /api/state` 的 `notes` 包含目前帳號的全部私人筆記，人物總覽中的 `notes` 只列該人物。正式人物設定仍以既有回執識別。保存筆記不呼叫經歷確認或記帳。
 
 ## Goal Dashboard（2026-11-03）
 
@@ -149,6 +149,8 @@ Goal Detail v0.2：`habits`新增 `scheduledDayCount`（舊日期未知為null�
 HabitScheduleDisclosure v0.3沿用calendar端點，每次明確請求當月與目標期間的交集；`planned_quantities[actionId]` 是單日期望量，不是完成量。前端新增日期與必填時間欄位，但寫入仍只提交既有`occurred_at`，不新增公開API欄位。[驗收](HABIT_SCHEDULE_ACCEPTANCE.md)。
 
 ## 公開核心候選｜2026-11-08（未部署）
+
+2026-11-30 PR #30 預設暫停真人第一人稱模擬。`POST /api/people/{person_id}/simulation` 對已通過輸入與權限檢查的請求，在讀取人物來源、預留費用及呼叫模型前回傳 `503`，錯誤代碼為 `person_simulation_disabled`。只有後端旗標 `LIFEWORLD_PERSON_SIMULATION_ENABLED=true` 才會進入以下既有流程。通用 AI 設定與真人模擬旗標各自獨立。
 
 `POST /api/people/{person_id}/simulation` 仍需registered Owner、Session／CSRF及明確`consent:true`；`fact_ids`為1–10項本人已確認且仍有來源的資訊，`message`1–2000字。新增選填`history`最多6段，每段`{speaker:"user"|"simulation",text:1–1000字}`，不接受system角色。所有歷史皆未查證的模擬內容，不是事實來源；完整請求仍受AI輸入byte上限。
 

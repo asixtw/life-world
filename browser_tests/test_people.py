@@ -114,21 +114,29 @@ def test_original_people_flow_views_sources_and_context(page, width):  # 驗證�
     expect(page.locator('#goal-id')).to_have_value(goal['id'])  # 等待並核對目前畫面狀態
     page.get_by_role('link',name='返回人物頁',exact=True).click()  # 依使用者動線點擊畫面入口
     expect(page.get_by_role('tab',name='合作與目標',exact=True)).to_have_attribute('aria-selected','true')  # 等待並核對目前畫面狀態
-    page.get_by_role('link',name='開啟小劇場',exact=True).click()  # 依使用者動線點擊畫面入口
-    expect(page.get_by_role('heading',name='與林先生的小劇場')).to_be_visible()  # 等待並核對目前畫面狀態
-    assert page.locator('.theater-mode').count() == 4  # 斷言手機與桌面還原人物動線、來源及返回上下文的預期結果
-    page.get_by_role('link',name='情境演練',exact=True).click()  # 依使用者動線點擊畫面入口
-    page.locator('#theater-title').fill('下一次見面')  # 填入此步驟的虛構表單內容
-    page.locator('#theater-content').fill('這是自己的練習，不是真人發言。')  # 填入此步驟的虛構表單內容
-    page.locator('[name=source_ids]').first.check()  # 明確勾選使用者確認欄位
-    page.get_by_role('button',name='保存私人筆記',exact=True).click()  # 依使用者動線點擊畫面入口
-    expect(page.get_by_role('heading',name='下一次見面',exact=True)).to_be_visible()  # 等待並核對目前畫面狀態
-    shot(page, f'people-{width}-theater.png')  # 保存目前畫面的驗收截圖
-    world = page.request.get(BASE+'/api/state').json()  # 透過實際測試用戶端操作 API 並保留回應
+    # 舊筆記的來源可回讀，新筆記只保存正文與人物。
+    before = page.request.get(BASE + '/api/state').json()
+    source = before['experiences'][0]['id']
+    csrf = page.request.get(BASE + '/api/auth/me').json()['csrf_token']
+    legacy = page.request.post(BASE + '/api/notes', headers={'X-CSRF-Token': csrf}, data={
+        'person_id': p['id'], 'kind': 'simulation', 'title': '下一次見面', 'content': '這是自己以前寫下的筆記。',
+        'source_experience_ids': [source],
+    })
+    assert legacy.status == 201, legacy.text()
+    page.get_by_role('link', name='私人筆記', exact=True).click()
+    expect(page.get_by_role('heading', name='私人筆記', exact=True)).to_be_visible()
+    expect(page.locator('.note-card')).to_contain_text('引用 1 筆來源')
+    page.get_by_label('筆記內容').fill('想問問林先生最近在讀什麼。')
+    page.get_by_role('button', name='保存私人筆記', exact=True).click()
+    expect(page.locator('.note-card').filter(has_text='想問問林先生最近在讀什麼。')).to_be_visible()
+    shot(page, f'people-{width}-private-notes.png')
+    world = page.request.get(BASE + '/api/state').json()
     assert world['rewards']['total'] == 2 and len(world['experiences']) == 2  # 核對積分帳本符合本案例預期
-    assert world['notes'][0]['person_id'] == p['id']  # 斷言手機與桌面還原人物動線、來源及返回上下文的預期結果
-    assert len(world['notes'][0]['source_experience_ids']) == 1  # 斷言手機與桌面還原人物動線、來源及返回上下文的預期結果
+    saved = next(note for note in world['notes'] if note['id'] != legacy.json()['id'])
+    assert saved['person_id'] == p['id'] and saved['source_experience_ids'] == []
+    assert next(note for note in world['notes'] if note['id'] == legacy.json()['id']) == legacy.json()
     page.get_by_role('link',name='返回人物頁',exact=True).click()  # 依使用者動線點擊畫面入口
+    expect(page.get_by_role('tab', name='合作與目標', exact=True)).to_have_attribute('aria-selected', 'true')
     page.get_by_role('link',name='返回關係',exact=True).click()  # 依使用者動線點擊畫面入口
     expect(page.locator('#people-query')).to_have_value('音樂')  # 等待並核對目前畫面狀態
     expect(page.get_by_role('tab',name='收藏冊',exact=True)).to_have_attribute('aria-selected','true')  # 等待並核對目前畫面狀態

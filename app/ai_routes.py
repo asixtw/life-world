@@ -1,4 +1,5 @@
 """AI 路由只建立候選；正式任務沿用既有 tasks/requests，零獎勵副作用。"""
+import os
 from typing import Literal
 from uuid import uuid4
 from fastapi import Request
@@ -113,7 +114,9 @@ def install(app):
     @app.post('/api/people/{person_id}/simulation',tags=['AI drafts'])
     def simulation(person_id:str,request:Request,data:SimulationInput):
         who=owner(request);app.state.ai_runtime.authorize(who)
-        # 2026-11-12 Jerry 決定開放人物 AI 模擬：移除 fe1b684（F1）加上的封鎖，恢復原本流程。
+        # 通用 AI 啟用不代表開放真人模擬；必須在讀取人物來源與進入計費流程前判斷。
+        require(os.environ.get('LIFEWORLD_PERSON_SIMULATION_ENABLED') == 'true', 503,
+                'person_simulation_disabled', '真人模擬目前暫停。你仍可保存私人筆記。')
         overview=service.person_overview(who,person_id)
         # 撤回的交會故事不刪原經歷，但不能再當模擬來源送給模型（與 relationship_memory 記憶用途同一條規則）；
         # 一則人物資訊沒有可用來源就整則不可用，請求在呼叫模型前以 422 拒絕。

@@ -20,7 +20,7 @@ def test_anonymous_private_ai_routes_require_session(app,client):
     assert provider.calls==[]
 
 
-def test_enabled_ai_still_denies_guest_before_provider_or_budget(app,client):
+def test_enabled_ai_still_denies_guest_before_provider_or_budget(app,client,enable_person_simulation):
     provider=enable(app);me,g=onboard(client);d=draft(client,g)
     assert client.get('/api/media/capabilities').json()['recognition_available'] is False
     assert client.post('/api/drafts/'+d['id']+'/suggest').status_code==403

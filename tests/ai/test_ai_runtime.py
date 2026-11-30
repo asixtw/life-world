@@ -1,6 +1,7 @@
 """隔離資料＋傳輸替身只驗證契約，絕不代表真實模型 PASS。"""
 import json,os
 from datetime import datetime,timezone
+from unittest.mock import Mock
 import pytest
 from app.ai_runtime import AISettings,AIRuntime
 from app.main import create_app
@@ -87,7 +88,34 @@ def test_http_candidate_edit_confirm_and_followup_idempotence(prepared):
     c.headers['X-CSRF-Token']='wrong';assert c.post('/api/experiences/'+xid+'/tasks',json=selected).status_code==403
 
 
-def test_simulation_uses_confirmed_sources_and_never_writes_facts(prepared):
+def test_simulation_is_disabled_before_reading_sources_or_spending(prepared, monkeypatch):
+    monkeypatch.delenv('LIFEWORLD_PERSON_SIMULATION_ENABLED', raising=False)
+    app, client, _, _, runtime, provider = prepared
+    app.state.ai_runtime = runtime  # 即使已配置可用的 AI 傳輸，真人模擬仍須另外開啟。
+    assert runtime.enabled
+    person = client.post('/api/people', json={'name': '合成人物'})
+    assert person.status_code == 201
+    read_sources = Mock(wraps=app.state.service.person_overview)
+    reserve = Mock(wraps=runtime.reserve)
+    generate = Mock(wraps=runtime.generate)
+    monkeypatch.setattr(app.state.service, 'person_overview', read_sources)
+    monkeypatch.setattr(runtime, 'reserve', reserve)
+    monkeypatch.setattr(runtime, 'generate', generate)
+
+    result = client.post(f"/api/people/{person.json()['id']}/simulation", json={
+        'consent': True, 'fact_ids': ['synthetic-fact'], 'message': '合成問題',
+    })
+
+    assert result.status_code == 503, result.text
+    assert result.json()['error']['code'] == 'person_simulation_disabled'
+    read_sources.assert_not_called()
+    reserve.assert_not_called()
+    generate.assert_not_called()
+    assert provider.calls == []
+    assert client.get('/api/ai/usage').json()['calls'] == 0
+
+
+def test_simulation_uses_confirmed_sources_and_never_writes_facts(prepared, enable_person_simulation):
     app,c,me,g,runtime,p=prepared;app.state.ai_runtime=runtime
     person=c.post('/api/people',json={'name':'合成人物','role':'合成角色'});assert person.status_code==201
     person_id=person.json()['id'];d=draft(c,g);confirmed=c.post('/api/drafts/'+d['id']+'/confirm',json=confirm_payload(d));assert confirmed.status_code==201

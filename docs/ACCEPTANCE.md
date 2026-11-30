@@ -1,5 +1,62 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-30 PR #30 私人筆記整併
+
+- 後端先以兩個新案例確認紅燈。有效身分的模擬請求原先進入來源檢查並回傳 422，正文單欄位的筆記寫入原先因缺少 `kind`／`title` 回傳 422。修正後以 spy 核對停用請求零來源讀取、零費用預留及零模型呼叫。另核對舊筆記資料、跨帳號隔離、人物設定回執與正式紀錄、連勝、進度、積分的完整性。
+- 原本的產品瀏覽器案例保留，四用途入口、標題、用途選擇、AI 多輪輸出和新筆記選來源的斷言改成此次核准的單一表單、正文保存、舊來源回讀及零模擬請求。後端舊契約案例明確開啟旗標並使用合成傳輸，繼續檢查來源撤回、歷史輸入和權限。獨立展示原型的驗收範圍沿用原設計。
+- 390×844 Playwright 截圖位於 `/tmp/private-notes-list.png` 與 `/tmp/person-card-private-notes.png`，分別從紀錄次要連結與人物卡進入。畫面檢查包含同名標題、隱私提示、純文字表單、筆記清單、人物篩選，以及底部主分頁。
+
+| 測試 | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Node 前端 | 78 | 0 | 0 |
+| SQLite 後端及音訊／前端回歸 | 111 | 0 | 0 |
+| Chromium（誕生 8、上手 4、今日 4、登出 4、指南 20、BGM 4、人物 4、完整旅程 4、公開核心 3） | 55 | 0 | 0 |
+| 隔離 PostgreSQL 18 補驗 | 11 | 0 | 0 |
+
+首次合併收集遇到兩份 `test_bgm_seamless.py` 同名，改在各自套件執行。Chromium 初跑的單一失敗來自新案例直接以 `list.append` 註冊事件。改用 Playwright 接受的函式後，單案及完整 Chromium 複驗皆通過。驗收限本機隔離資料與合成模型。埠 8013 與 55433 已關閉，原 8001 仍在監聽。
+
+隔離瀏覽器服務使用以下命令。SQLite 與時鐘檔都在 `/tmp` 下，PostgreSQL 補驗使用另開的合成 PG18 容器，測試模型使用替身。
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m browser_tests.clock_server \
+  --data-dir /tmp/lw-b12-browser.mffutk/data \
+  --clock-file /tmp/lw-b12-browser.mffutk/clock --port 8013
+```
+
+```bash
+node --test tests/*.cjs
+
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest \
+  tests/ai/test_ai_runtime.py tests/test_evidence_notes.py tests/test_people.py \
+  tests/test_persons.py tests/test_persons_fixes.py tests/test_public_relationship_engine.py \
+  tests/test_review_security_fixes.py tests/test_public_release_acceptance.py \
+  tests/test_public_closed_gate.py tests/test_rc_security.py tests/test_bgm_seamless.py \
+  tests/test_frontend_audio_birth_lifecycle.py tests/test_frontend_today.py \
+  -q --tb=short -p no:cacheprovider --junitxml=/tmp/lw-b12-browser.mffutk/backend.xml
+
+LIFEWORLD_TEST_URL=http://127.0.0.1:8013 \
+LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-b12-browser.mffutk/clock LIFEWORLD_PRIVATE_NOTES_SCREENSHOTS=/tmp \
+PYTHONPATH=/tmp/lw-pytest-wakeup:tests PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest \
+  browser_tests/test_birth_interaction.py browser_tests/test_onboarding.py browser_tests/test_today.py \
+  browser_tests/test_logout_recovery.py browser_tests/test_product_guide_integration.py \
+  browser_tests/test_bgm_seamless.py browser_tests/test_people.py browser_tests/test_journey.py \
+  browser_tests/test_public_core_additions.py \
+  -q --tb=short -p no:cacheprovider --junitxml=/tmp/lw-b12-browser.mffutk/browser.xml
+```
+
+PG18 補驗在新開的 `127.0.0.1:55433` 執行。環境中的 `LIFEWORLD_TEST_PG_PASSWORD` 使用本次合成容器的臨時密碼。
+
+```bash
+export LIFEWORLD_TEST_PG_HOST=127.0.0.1 LIFEWORLD_TEST_PG_PORT=55433 LIFEWORLD_TEST_BACKEND=postgresql
+export PYTHONDONTWRITEBYTECODE=1
+.venv/bin/python scripts/pg_test_bootstrap.py
+.venv/bin/python -m pytest \
+  tests/test_evidence_notes.py::test_body_only_note_preserves_legacy_notes_and_formal_progress \
+  tests/ai/test_ai_runtime.py::test_simulation_is_disabled_before_reading_sources_or_spending \
+  tests/test_postgres_integration.py::test_catalog_types_constraints_ownership_and_no_theater \
+  tests/test_persons_fixes.py -q --tb=short -p no:cacheprovider
+```
+
 ## 2026-11-30 PR #30 獨立誕生主舞台
 
 - 新訪客保存首個目標後，原版驗收先在 `#world` 與預期 `#birth` 的斷言出現紅燈。新版通過獨立路由、導覽及待辦／習慣隱藏、三次觸控與鍵盤輸入、650ms／250ms 動畫鎖、正常動態小於 3.5 秒、重整接續及按鈕確認後才進世界。390×844 與 1440×844 的文案、主舞台和進入按鈕皆在首屏。

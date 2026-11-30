@@ -185,12 +185,11 @@ def test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contr
     page.get_by_role('button', name='確認完成並收藏成果').click()  # 依使用者動線點擊畫面入口
     expect(page.get_by_role('heading', name='這段成果，已經收藏。')).to_be_visible()  # 等待並核對目前畫面狀態
     page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()  # 依使用者動線點擊畫面入口
-    page.get_by_role('link', name='私人筆記／草稿箱', exact=True).click()  # 依使用者動線點擊畫面入口
-    page.locator('#note-kind').select_option('simulation')  # 選擇此案例需要的表單選項
-    page.locator('#note-title').fill('下一次見面的練習')  # 填入此步驟的虛構表單內容
-    page.locator('#note-content').fill('這是模擬，不是真人發言。')  # 填入此步驟的虛構表單內容
+    page.get_by_role('link', name='私人筆記', exact=True).click()
+    expect(page.get_by_text('僅存在你的帳號內，不計入正式紀錄或連勝', exact=True)).to_be_visible()
+    page.get_by_label('筆記內容').fill('下次見面前，想先整理自己的想法。')
     page.get_by_role('button', name='保存私人筆記').click()  # 依使用者動線點擊畫面入口
-    expect(page.get_by_role('heading', name='下一次見面的練習')).to_be_visible()  # 等待並核對目前畫面狀態
+    expect(page.locator('.note-card')).to_contain_text('下次見面前，想先整理自己的想法。')
     assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == 1  # 核對積分帳本符合本案例預期
     page.locator('#nav').get_by_role('link', name='世界', exact=True).click()  # 依使用者動線點擊畫面入口
     expect(page.locator('.today-habits')).to_be_visible()  # 等待並核對目前畫面狀態

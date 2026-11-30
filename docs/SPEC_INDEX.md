@@ -1,5 +1,7 @@
 # 共同規格入口
 
+> **2026-11-30 Boyi 確認的 PR #30 範圍**：[私人筆記整併](ux/HERITAGE_RESTORE_PR30.md#私人筆記整併)取代下方歷史規格在本分支的雙入口設計。真人第一人稱模擬預設暫停。現行變更在本機工作樹驗證。
+
 - [UX v0.3 Candidate 設計審核](experience/ux-v03-candidate/README.md)：NOT APPROVED，Owner 明確核准前停止產品串接；[互動 Demo](experience/ux-v03-candidate/index.html)／[合併關卡](experience/ux-v03-candidate/MERGE_GATES.md)。
 
 - [2026-11-10 經歷四步與人物關聯修復候選](experience/2026-11-10/README.md)：未合併／未部署，v0.2 UX、待新增人物交易及交會顯示邊界。
