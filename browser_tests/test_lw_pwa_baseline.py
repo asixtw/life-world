@@ -109,7 +109,12 @@ def test_lw_pwa_baseline(tmp_path,monkeypatch,width,height):
             go('world','#world','.home-lumi',('a[href^="#record"]',),True)
             go('goal','#goal/'+goal['id'],'#goal-completion',('#complete-form button',))
             go('person','#person/'+person['id'],'#person-profile',('#person-profile a.primary',))
+            # 依既有合成帳號建立待孵化狀態，完成儀式後再量測日常紀錄頁。
+            page.evaluate('BirthUI.prepare(state.me.owner_id)')
             go('birth','#birth','[data-birth-egg]',('[data-birth-egg]',),width==390)
+            for _ in range(3):
+                page.locator('[data-birth-egg]').click()
+            page.get_by_role('button', name='走進我的世界').click()
             go('step1','#record','[name=raw_text]',('[data-experience-next]',))
             page.locator('[name=raw_text]').fill('合成原文：短視窗檢查時這段輸入不可遺失。')
             page.locator('[data-experience-next]').click();page.locator('[data-experience-step="2"]').wait_for(state='visible')

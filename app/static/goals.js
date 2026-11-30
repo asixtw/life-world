@@ -111,10 +111,10 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       } // 所有步驟通過才提交。
       const body={request_id:d.request_id,title:d.title,outcome:d.outcome,deadline:d.deadline,actions:d.actions.map(({title,unit,per_occurrence,dates,weekdays,cycle})=>({title,unit,per_occurrence,dates:[...dates].sort(),weekdays,cycle}))}; // 不把游標或畫面狀態送進 API。
       const hatched=state.me.lumi_hatched;
-      if (!hatched) BirthUI.prepareHome(state.me.owner_id);
+      if (!hatched) BirthUI.prepare(state.me.owner_id);
       const goal=await api('/goals',{method:'POST',body}); // 相同草稿重試沿用 ID。
       try {localStorage.removeItem(key());} catch {} // 正式成功後才清草稿。
-      state.guestSaveNoticePending=true; // 只有server成功保存後，在下一畫面提醒Guest保存期限。
+      if (hatched) state.guestSaveNoticePending = true; // 首個目標的保存提示在儀式結束後顯示。
       draft=null;edit=null;
       state.me.lumi_hatched = true;
       storeGoal(goal);

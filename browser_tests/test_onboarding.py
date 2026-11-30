@@ -1,4 +1,4 @@
-"""以隔離瀏覽器驗證新訪客、首頁孵化與保留的人物路由。"""
+"""以隔離瀏覽器驗證新訪客、獨立孵化與保留的人物路由。"""
 import re
 from datetime import date, timedelta
 
@@ -10,7 +10,7 @@ from test_journey import BASE, page
 
 
 @pytest.mark.parametrize('width,reduced', [(390, 'reduce'), (1440, 'no-preference')])
-def test_first_goal_home_hatch_and_four_tabs(page, width, reduced):
+def test_first_goal_birth_and_four_tabs(page, width, reduced):
     page.set_viewport_size({'width': width, 'height': 844})
     page.emulate_media(reduced_motion=reduced)
     page.goto(BASE)
@@ -66,12 +66,31 @@ def test_first_goal_home_hatch_and_four_tabs(page, width, reduced):
                               and response.request.method == 'POST') as created:
         page.get_by_role('button', name='就這樣開始').click()
     assert created.value.status == 201
-    expect(page).to_have_url(re.compile(r'#world$'))
+    expect(page).to_have_url(re.compile(r'#birth$'))
     assert (created.value.json()['title'], created.value.json()['outcome']) == ('多益 800', '多益 800')
     goal = page.request.get(BASE+'/api/state').json()['goals'][0]
     assert goal['deadline'] == deadline
     assert [len(action['dates']) for action in goal['actions']] == [30, 31, 31]
     assert all(action['per_occurrence'] == '1' for action in goal['actions'])
+
+    birth = page.locator('[data-birth]')
+    egg = birth.get_by_role('button', name='輕觸目標蛋，出現細裂痕')
+    expect(egg).to_be_visible()
+    art = egg.locator('.egg-rest')
+    expect(art).to_be_visible()
+    page.wait_for_function('document.querySelector("[data-birth] .egg-rest")?.naturalHeight > 0')
+    egg_box, stage_box = art.bounding_box(), birth.bounding_box()
+    assert egg_box['height'] >= 96
+    assert abs((egg_box['x'] + egg_box['width'] / 2) - (stage_box['x'] + stage_box['width'] / 2)) <= 2
+    prompt = birth.locator('.birth-prompt')
+    expect(prompt).to_have_text('每次輕觸，讓裂痕慢慢展開；第三次，迎接 Lumi。')
+    for _ in range(3):
+        birth.locator('[data-birth-egg]').click()
+    expect(prompt).to_have_text('你好，我是 Lumi。從現在起，我們一起慢慢走。')
+    expect(prompt).to_have_count(1)
+    birth.get_by_role('button', name='走進我的世界').click()
+    expect(page).to_have_url(re.compile(r'#world$'))
+    expect(birth).to_have_count(0)
 
     notice = page.locator('#notice')
     expect(notice.get_by_text('已保存在這個瀏覽器。', exact=False)).to_be_visible()
@@ -82,24 +101,12 @@ def test_first_goal_home_hatch_and_four_tabs(page, width, reduced):
     notice.get_by_text('了解更多').click()
 
     lumi = page.locator('.today-lumi')
-    egg = lumi.get_by_role('button', name='輕觸目標蛋，出現細裂痕')
-    expect(egg).to_be_visible()
-    art = egg.locator('.egg-rest')
-    expect(art).to_be_visible()
-    page.wait_for_function('document.querySelector(".today-lumi .egg-rest")?.naturalHeight > 0')
-    egg_box, card_box = art.bounding_box(), lumi.bounding_box()
-    assert egg_box['height'] >= 96
-    assert abs((egg_box['x'] + egg_box['width'] / 2) - (card_box['x'] + card_box['width'] / 2)) <= 2
-    copy = lumi.locator('.hero-copy p:not(.birth-prompt)')
-    expect(lumi.locator('.birth-prompt')).to_have_text('每次輕觸，讓裂痕慢慢展開；第三次，迎接 Lumi。')
-    prompt_size = copy.evaluate('(p) => getComputedStyle(p).fontSize')
-    for _ in range(3):
-        lumi.locator('[data-birth-egg]').click()
-    expect(copy).to_have_text('你好，我是 Lumi。從現在起，我們一起慢慢走。')
-    expect(copy).to_have_count(1)
-    page.reload()
-    expect(egg).to_have_count(0)
+    copy = lumi.locator('.hero-copy p')
     message = page.request.get(BASE+'/api/state').json()['lumi']['message']
+    expect(copy).to_have_text(message)
+    prompt_size = copy.evaluate('(p) => getComputedStyle(p).fontSize')
+    page.reload()
+    expect(birth).to_have_count(0)
     expect(copy).to_have_text(message)
     expect(copy).to_have_count(1)
     expect(copy).to_have_css('font-size', prompt_size)
@@ -152,7 +159,7 @@ def test_weekly_example_schedules_only_monday_wednesday_friday(page):
     dismiss_intro(page)
     for label in ('開始我的目標', '每週運動 3 次', '下一步', '30 天', '就這樣開始'):
         page.get_by_role('button', name=label, exact=True).click()
-    expect(page).to_have_url(re.compile(r'#world$'))
+    expect(page).to_have_url(re.compile(r'#birth$'))
     goal = page.request.get(BASE+'/api/state').json()['goals'][0]
     start = date.fromisoformat(goal['start_date'])
     expected = [(start+timedelta(days=i)).isoformat()
@@ -161,6 +168,10 @@ def test_weekly_example_schedules_only_monday_wednesday_friday(page):
         assert habit['weekdays'] == [0, 2, 4]
         assert habit['cycle'] == 'week'
         assert habit['dates'] == expected
+    for _ in range(3):
+        page.locator('[data-birth-egg]').click()
+    page.get_by_role('button', name='走進我的世界').click()
+    expect(page).to_have_url(re.compile(r'#world$'))
     expect(page.get_by_role('heading', name='本週任務', exact=True)).to_have_count(0)
 
     page.locator('#nav').get_by_role('link', name='目標', exact=True).click()

@@ -190,11 +190,13 @@ def test_full_new_user_goal_record_confirm_and_install_offer(guide_app):
             assert connection.execute('SELECT count(*) FROM goals').fetchone()[0]==0
             assert connection.execute('SELECT count(*) FROM experiences').fetchone()[0]==0
         page.get_by_role('button', name='就這樣開始').click()
-        expect(page).to_have_url(__import__('re').compile(r'#world$'))
+        expect(page).to_have_url(__import__('re').compile(r'#birth$'))
         egg = page.locator('[data-birth-egg]')
         for _ in range(3):
             egg.click()
         expect(page.locator('[data-birth-lumi]')).to_be_visible()
+        page.get_by_role('button', name='走進我的世界').click()
+        expect(page).to_have_url(__import__('re').compile(r'#world$'))
         page.goto(base+'/#record')
         expect(page.locator('[data-guide-context]')).to_contain_text('記下真實發生的事')
         raw='合成資料：今天真的讀了十分鐘，留下自己的心得。';page.locator('#raw-text').fill(raw)

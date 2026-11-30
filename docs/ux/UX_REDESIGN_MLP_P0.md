@@ -1,6 +1,6 @@
 # Life World UX 重設計：首次使用與首頁｜草稿 v1
 
-> Boyi 2026-11-29 指示還原三下孵化、世界問候與四主分頁。首次流程及驗收的現行修訂見[PR #30 心血還原](HERITAGE_RESTORE_PR30.md)。
+> Boyi 實測 `pr30-preview` 後確認以獨立全畫面 `#birth`、三次輕觸和「走進我的世界」作為現行流程。內文的首頁單次孵化與 8 次點擊保留為原草稿。現行流程、11 次點擊及驗收見[獨立誕生主畫面](HERITAGE_RESTORE_PR30.md#獨立誕生主畫面)。
 
 日期：2026-11-29（台北時間）。依據：repo `75f2a79` 本機實跑（`LIFEWORLD_DATA_DIR` 隔離資料、390px 手機寬、headless Chromium）、`positioning-v2.md`、MLP 規格 Page、下方公開來源。截圖：`/workspace/life-world/ux-shots/before/`（現況）、`/workspace/life-world/ux-shots/after/`（Codex 分支實作後）。
 

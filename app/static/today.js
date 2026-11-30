@@ -15,20 +15,21 @@ const TodayUI = (() => {
     };
   }
 
-  function portrait(mood) {
+  function portrait(mood, size = 144) {
     const image = {
       calm: 'lumi-idle', happy: 'lumi-welcome', missing_you: 'lumi-quiet',
       celebrate: 'lumi-celebrate',
     }[mood] || 'lumi-idle';
     const path = `/static/art/design-v1/${image}`;
-    return `<img class="today-portrait" src="${path}-512.png" srcset="${path}-256.png 1x, ${path}-512.png 2x" alt="" width="144" height="144">`;
+    return `<img class="today-portrait" src="${path}-512.png" srcset="${path}-256.png 256w, ${path}-512.png 512w" sizes="${size}px" alt="" width="${size}" height="${size}">`;
   }
 
-  function view(world, owner, name, loading = false) {
+  function view(world, name, loading = false) {
     const welcome = `<header class="world-welcome"><h1>${esc(name?.trim() || '你')}，歡迎回來。</h1><p>每一段投入，都值得被留下。</p></header>`;
     const {mood = 'calm', message} = world?.lumi || {};
-    const character = BirthUI.homeView(owner, portrait(mood),
-      mood === 'missing_you' ? '你可以暫時離開，但你的世界永遠歡迎你回來。' : message ? esc(message) : null, portrait('happy'));
+    const lumiMessage = mood === 'missing_you' ? '你可以暫時離開，但你的世界永遠歡迎你回來。' :
+      esc(message || '照自己的步調，慢慢前進。');
+    const character = `<div class="hero-copy"><h2>Lumi</h2><p>${lumiMessage}</p></div>${portrait(mood)}`;
     const lumiCard = `<section class="card home-lumi today-lumi today-lumi--${esc(mood)}"><img class="today-room" src="/static/art/room-v1/room-furnished-v1.webp" alt=""><img class="world-cabinet" src="/static/art/cabinet.png" alt=""><img class="world-plant" src="/static/art/plant.png" alt="">${character}</section>`;
     if (!world) return `<div class="today-page">${welcome}${lumiCard}${loading
       ? '<p role="status" class="muted">正在讀取今天的習慣…</p>'
@@ -42,11 +43,10 @@ const TodayUI = (() => {
     const goal = goals.length === 1 ? goals[0] : null;
     const ids = new Set(world.today_done_action_ids);
     const habits = mapHomeHabitOverview(goal).items;
-    const hatchPending = BirthUI.pending(owner);
     const rows = habits.map(action => `<li class="home-habit-row today-row">
       <strong>${esc(action.title)}</strong><span>${esc(action.progress ?? '—')}/${esc(action.target ?? '—')}</span>
       ${ids.has(action.actionId) ? '<span class="today-done">✓ 已完成</span>' :
-        `<button type="button" class="secondary" data-quick-action="${esc(action.actionId)}" data-goal="${esc(goal.id)}"${hatchPending ? ' data-hatch-wait disabled' : ''}>做完了</button>`}
+        `<button type="button" class="secondary" data-quick-action="${esc(action.actionId)}" data-goal="${esc(goal.id)}">做完了</button>`}
     </li>`).join('');
     const record = goal ? `record?goal=${encodeURIComponent(goal.id)}` : 'record';
     const repair = streak.repairable_dates.map(date => {
@@ -84,13 +84,6 @@ const TodayUI = (() => {
       ${link(record, '記錄其他進度', 'primary')}
       ${repair}${goalCard}
     </div>`;
-  }
-
-  function enableQuickConfirmation() {
-    for (const button of document.querySelectorAll('[data-hatch-wait]')) {
-      delete button.dataset.hatchWait;
-      button.disabled = false;
-    }
   }
 
   const attempts = new Map();
@@ -203,7 +196,7 @@ const TodayUI = (() => {
     sheet.showModal();
   }
 
-  return {completed, repairCopy, portrait, view, open, clearOwner, enableQuickConfirmation};
+  return {completed, repairCopy, portrait, view, open, clearOwner};
 })();
 
 if (typeof module !== 'undefined') module.exports = TodayUI;

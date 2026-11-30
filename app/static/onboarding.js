@@ -135,14 +135,13 @@ const OnboardingUI = (() => {
       submitting = true;
       for (const input of inputs) input.readOnly = true;
       try {
-        // 先記住本機呈現狀態，即使成功回應遺失也能在首頁補上孵化。
-        BirthUI.prepareHome(d.owner);
+        // 先記住本機呈現狀態，成功回應遺失時仍能在下次登入核對後接續孵化。
+        BirthUI.prepare(d.owner);
         await api('/goals',{method:'POST',body:{...body,request_id}});
         if (state.me?.owner_id === d.owner) {
-          // 建立成功已確認可進首頁，即使接著讀取世界暫時失敗。
+          // 目標建立成功即可開始儀式，進入世界時再讀取今日狀態。
           state.me.lumi_hatched = true;
-          state.guestSaveNoticePending = true;
-          navigate('world');
+          navigate('birth');
         }
       } finally {
         submitting = false;

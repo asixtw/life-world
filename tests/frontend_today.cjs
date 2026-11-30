@@ -51,7 +51,6 @@ assert.equal(celebration.claimDisplay(null, storage), false);
 
 global.mapHomeHabitOverview = require(path.join(root, 'home-habits.js')).mapHomeHabitOverview;
 global.GoalsUI = {open: item => item.status === 'active'};
-global.BirthUI = {pending: () => false, homeView: (_owner, portrait, message) => portrait + message};
 global.esc = String;
 global.link = (route, title) => `<a href="#${route}">${title}</a>`;
 const home = today.view({
@@ -61,12 +60,13 @@ const home = today.view({
     repairable_streaks: {'2026-12-01': 4}},
   goals: [{...goal, status: 'active', title: '目標',
     actions: goal.actions.map(action => ({...action, progress: '0.25', target: '4', unit: '次'}))}],
-}, 'owner-1');
+}, '合成使用者');
 assert.match(home, /今天 2\/3/);
 assert.match(home, /today-lumi--missing_you/);
 assert.match(home, /你可以暫時離開，但你的世界永遠歡迎你回來。/);
 assert.match(home, /\/static\/art\/room-v1\/room-furnished-v1[.]webp/);
 assert.match(home, /\/static\/art\/design-v1\/lumi-quiet-512[.]png/);
+assert.doesNotMatch(home, /data-birth|data-hatch-wait/);
 assert.match(today.portrait('calm'), /lumi-idle-512[.]png/);
 assert.match(today.portrait('happy'), /lumi-welcome-512[.]png/);
 assert.match(today.portrait('celebrate'), /lumi-celebrate-512[.]png/);
@@ -78,8 +78,8 @@ const firstVisit = {
   experiences: [],
 };
 const firstTip = /點一下完成今天的第一次紀錄/;
-assert.match(today.view(firstVisit, 'owner-1'), firstTip);
-assert.doesNotMatch(today.view({...firstVisit, experiences: world.experiences}, 'owner-1'), firstTip);
+assert.match(today.view(firstVisit), firstTip);
+assert.doesNotMatch(today.view({...firstVisit, experiences: world.experiences}), firstTip);
 assert.match(home, /data-quick-action="b"/);
 assert.equal([...home.matchAll(/✓ 已完成/g)].length, 2);
 assert.match(home, /12\/1 沒有紀錄。3 天內補記，可以保住 4 天連續。/);
@@ -92,7 +92,7 @@ for (const [current, lastRecordDate, label, showFreezes] of [
 ]) {
   const html = today.view({...world, streak: {
     current, last_record_date: lastRecordDate, freezes_left: 2, repairable_dates: [],
-  }}, 'owner-1');
+  }});
   assert.ok(html.includes('<strong>' + label + '</strong>'));
   assert.equal(html.includes('aria-label="凍結'), showFreezes);
 }

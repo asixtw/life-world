@@ -21,16 +21,19 @@ def start_first_goal(page):
 
     for name in ('開始我的目標', '多益 800', '下一步', '30 天', '就這樣開始'):
         click(name)
-    expect(page).to_have_url(re.compile(r'#world$'))
+    expect(page).to_have_url(re.compile(r'#birth$'))
     for name in ('輕觸目標蛋，出現細裂痕', '再輕觸一次，裂痕慢慢擴大', '最後輕觸一次，迎接 Lumi'):
         click(name)
+    expect(page.get_by_text('你好，我是 Lumi。從現在起，我們一起慢慢走。')).to_be_in_viewport(ratio=1)
+    click('走進我的世界')
+    expect(page).to_have_url(re.compile(r'#world$'))
+    expect(page.locator('[data-birth]')).to_have_count(0)
     return click, lambda: clicks
 
 
-def test_first_confirmation_within_ten_clicks(page):
+def test_first_confirmation_within_eleven_clicks(page):
     click, clicks = start_first_goal(page)
     assert page.evaluate('scrollY') == 0
-    expect(page.get_by_text('你好，我是 Lumi。從現在起，我們一起慢慢走。')).to_be_in_viewport(ratio=1)
     expect(page.get_by_text('今天開始第 1 天', exact=True)).to_be_in_viewport(ratio=1)
     room = page.locator('.today-lumi')
     expect(room).to_be_in_viewport(ratio=1)
@@ -86,7 +89,7 @@ def test_first_confirmation_within_ten_clicks(page):
     payload = event.value.request.post_data_json
     assert set(payload) == {'event', 'session_id', 'elapsed_ms'}
     assert 0 <= payload['elapsed_ms'] < 60000
-    assert clicks() <= 10
+    assert clicks() <= 11
     celebration = page.get_by_role('dialog', name='第一天！')
     expect(celebration.get_by_text('背 20 個單字 +1 · 今天 1/3', exact=True)).to_be_visible()
     assert celebration.get_by_role('heading').evaluate('(node) => getComputedStyle(node).animationName') == 'none'

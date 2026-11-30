@@ -14,7 +14,7 @@ const GuestLocalCleanup = (()=>{
     try {
       for(const owner of [...pending]){
         if(owner===state.me?.owner_id)continue;
-        try {await MediaUI.clearOwner(owner);localStorage.removeItem('lifeworld:goal-draft:'+owner);BirthUI.clearHome(owner);pending.delete(owner);persist();}
+        try {await MediaUI.clearOwner(owner);localStorage.removeItem('lifeworld:goal-draft:'+owner);BirthUI.clear(owner);pending.delete(owner);persist();}
         catch {toast('訪客本機草稿尚未清除；可在帳號選單重試，重新開啟或恢復連線也會重試。');}
       }
       return pending.size===0;
@@ -236,11 +236,14 @@ function goalCard(goal) { // 產生目標摘要卡與詳情入口
 } // 結束目前回呼、區塊或模組定義
 function navigation(route) { // 產生主分頁並更新頁面標題
   $('#account-button').hidden=false; // 資料服務未開放也保留入口，明示降級而不是整個隱藏。
-  $('.sidebar').classList.toggle('before-world',!state.me?.lumi_hatched);
-  document.body.classList.toggle('before-world',!state.me?.lumi_hatched); // 手機首次引導不顯示空白底部導覽。
+  const inBirth = route === 'birth';
+  const worldAvailable = state.me?.lumi_hatched && !inBirth;
+  $('.sidebar').classList.toggle('before-world',!worldAvailable);
+  document.body.classList.toggle('before-world',!worldAvailable);
+  document.body.classList.toggle('birth-screen',inBirth);
   const active = /^(person\/|theater\/|source\/|people|connections)/.test(route)?'people':/^(record|review|history|private-notes)/.test(route)?'history':route.startsWith('goal/')||route==='goal-new'?'goals':route; // 找出目前有效分頁或進行中目標
   const tabs = [['world','⌂','世界'],['goals','♧','目標'],['history','▤','紀錄'],['people','◌','關係']];
-  $('#nav').innerHTML = state.me?.lumi_hatched ? tabs.map(([key,icon,title]) =>
+  $('#nav').innerHTML = worldAvailable ? tabs.map(([key,icon,title]) =>
     `<a class="nav-link ${active===key?'active':''}" href="#${key}" ${active===key?'aria-current="page"':''}><span class="nav-icon" aria-hidden="true">${icon}</span>${title}</a>`).join('') : '';
   const welcome = route === 'welcome' && !state.capabilities?.public_gate_closed;
   document.body.classList.toggle('welcome-screen',welcome);
@@ -264,7 +267,7 @@ function profileView(settings) {
 function goalForm() { return GoalsUI.form(); } // 分步設定三個習慣與日期。
 function worldView(loading = false) {
   const w = state.worldReadError ? null : state.world;
-  const today = TodayUI.view(w, state.me.owner_id, state.me.name, loading);
+  const today = TodayUI.view(w, state.me.name, loading);
   if (!w) return today;
   const tasks = w.tasks.map(task => `<label class="check-line"><input type="checkbox" data-task="${esc(task.id)}" ${task.done?'checked':''}>${esc(task.title)}</label>`).join('');
   return today + `<div class="world-extras"><section class="card"><h2>待辦與下一步</h2>${
@@ -314,6 +317,14 @@ function notesView() { // 列出既有無人物私人草稿與筆記
   return `${heading('先練習，再相遇。','這裡是你的私人筆記。模擬不是事實，草稿不代表已送達。')}<div class="grid"><form id="note-form" class="card"><div class="field"><label for="note-kind">這次想做什麼？</label><select id="note-kind" name="kind"><option value="preparation">見面前準備</option><option value="simulation">情境演練筆記</option><option value="message">傳達心意草稿</option></select></div>${personField(selected)}<div class="field"><label for="note-title">標題</label><input id="note-title" name="title" maxlength="160" required placeholder="下一次見面，我想…"></div><div class="field"><label for="note-content">私人內容</label><textarea id="note-content" name="content" required maxlength="20000" placeholder="寫下你的想法、準備或模擬台詞"></textarea></div><div class="callout">不會增加真實互動次數、行動進度或積分；也不會自動發送訊息。目前不提供生成式 AI 多輪演練。</div><button class="primary">保存私人筆記</button></form><div class="stack">${state.world.notes.length ? state.world.notes.map(n => `<article class="card note-card"><span class="tag gold">${{preparation:'私人準備',simulation:'模擬內容，非真人發言',message:'訊息草稿，尚未送出'}[n.kind]}</span><h3 class="space-top">${esc(n.title)}</h3><p class="record-content">${esc(n.content)}</p><p class="record-meta">${esc(time(n.created_at))}</p></article>`).join('') : `<div class="card">${empty('讓想說的話，先有一個安靜的位置。')}</div>`}</div></div>`; // 組合「列出既有無人物私人草稿與筆記」所需的畫面或提交資料
 } // 結束目前回呼、區塊或模組定義
 async function goalView(goalId,options) { return GoalsUI.detail(goalId, options.localGoalEdit, options.knownGoal); } // 目標與回顧使用同一份正式資料。
+function resolveBirthRoute(route) {
+  if (!state.me?.lumi_hatched) return route;
+  // 伺服器的旗標代表首個目標已建立。本機進度決定是否已走完誕生儀式。
+  const destination = BirthUI.pending(state.me.owner_id) ? 'birth' :
+    route.split('?')[0] === 'birth' ? 'world' : route;
+  if (destination !== route) history.replaceState(null, '', '#' + destination);
+  return destination;
+}
 async function render(options={}) { // 依路由載入頁面，以序號防止舊回應覆蓋新畫面
   const sequence = ++renderSequence; // 用本次渲染序號拒絕較舊非同步回應覆蓋畫面
   state.renderGeneration = sequence; // 用本次渲染序號拒絕較舊非同步回應覆蓋畫面
@@ -322,29 +333,28 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   ScheduleUI.leave();
   MediaUI.leave(); // 切頁前保存裝置草稿並停止麥克風，取消舊辨識回應。
   let route = location.hash.slice(1) || (location.pathname.replace(/\/$/, '') === '/intro' ? 'intro' : 'world'); // 取得目前 hash 指定的目的頁面
-  const requested = route.split('?')[0];
-  if (!options.identityLoaded && state.me && !state.me.lumi_hatched && /^(world|goals|goal\/)/.test(requested)) {
+  if (!options.identityLoaded && state.me && !state.me.lumi_hatched && /^(world|goals|goal\/|birth)/.test(route)) {
     installIdentity(await api('/auth/me'));
     if (sequence !== renderSequence) return;
   }
+  route = resolveBirthRoute(route);
+  const requested = route.split('?')[0];
   const opensWorld = state.me?.lumi_hatched && (['world','welcome'].includes(requested) || requested.startsWith('start/'));
-  const loadingOwner = state.me?.owner_id;
-  let loadingRoom;
-  if (opensWorld && !state.world) {
+  const loadingWorld = opensWorld && !state.world;
+  if (loadingWorld) {
     navigation('world');
     window.scrollTo(0, 0);
     window.WorldAudio?.route('world');
     $('#app').innerHTML = worldView(true);
-    BirthUI.mount(state.me.owner_id, TodayUI.enableQuickConfirmation);
-    loadingRoom = $('.today-lumi');
   }
   const requiresData = state.me?.lumi_hatched && !['birth','profile','intro','tutorial'].includes(requested);
   const syncOverview = ['world','goals','goal-new'].includes(requested) && state.route !== route;
   if (requiresData && !options.localGoalEdit && (options.reloadWorld ||
       !state.world || (!options.reuseWorld && syncOverview))) {
-    if (!loadingRoom) navigation(requested);
+    if (!loadingWorld) navigation(requested);
     await readWorld({allowWorldReadError: opensWorld || ['goals','goal-new'].includes(requested) && !!state.world});
     if (sequence !== renderSequence) return;
+    route = resolveBirthRoute(route);
   }
   let params = new URLSearchParams(route.split('?')[1] || ''); // 解析目前路由的查詢參數
   if (route.startsWith('history?') && params.get('person')) { // 依目前選項或狀態進入對應處理分支
@@ -378,7 +388,7 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   else if (path === 'profile') html = profileView(params.get('settings')==='1'); // 依目前選項或狀態進入對應處理分支
   else if (path.startsWith('start/')) html = OnboardingUI.view(path);
   else if (path === 'goal-new') html = goalForm(); // 依目前選項或狀態進入對應處理分支
-  else if (path === 'birth') html = BirthUI.view(TodayUI.portrait('happy'), state.me.owner_id); // 三次明確互動後才揭露既有 Lumi 呈現。
+  else if (path === 'birth') html = BirthUI.view(TodayUI.portrait('happy', 430), state.me.owner_id);
   else if (path === 'world') html = worldView(); // 依目前選項或狀態進入對應處理分支
   else if (path === 'goals') html = await GoalsUI.list(); // 目前挑戰與歷史分區顯示。
   else if (path.startsWith('goal/')) html = await goalView(path.split('/')[1],options); // 依目前選項或狀態進入對應處理分支
@@ -405,21 +415,21 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   else html = worldView(); // 處理前述條件不成立時的替代流程
   if ((path === 'record' || path.startsWith('review/')) && state.returnTo) html=link(state.returnTo,'返回人物頁','text-button')+html; // 依目前選項或狀態進入對應處理分支
   if (sequence === renderSequence) {
-    if (loadingRoom?.querySelector('[data-birth]') && path === 'world' && loadingOwner === state.me?.owner_id) {
-      // 已可操作的蛋與其動畫不因背景世界快照抵達而重建。
-      const focus = loadingRoom.contains(document.activeElement) ? document.activeElement : null;
-      const fragment = document.createRange().createContextualFragment(html);
-      fragment.querySelector('.today-lumi').replaceWith(loadingRoom);
-      $('#app').replaceChildren(fragment);
-      focus?.focus({preventScroll:true});
-    } else {
-      $('#app').innerHTML = html;
-    }
+    $('#app').innerHTML = html;
     window.ProductGuideUI?.mount(path);
     if (path === 'welcome' && !state.capabilities?.public_gate_closed) window.OnboardingMetrics?.landing();
     if (path.startsWith('start/')) $('#app h1')?.focus();
-    BirthUI.mount(state.me?.owner_id, TodayUI.enableQuickConfirmation); // 只為孵化頁綁定互動，不改寫伺服器的目標狀態。
-    if(state.guestSaveNoticePending){guestSaveNotice();state.guestSaveNoticePending=false;}
+    if (path === 'birth') {
+      window.scrollTo(0, 0);
+      $('#birth-title').focus({preventScroll:true});
+      BirthUI.mount(state.me.owner_id, () => {
+        state.guestSaveNoticePending = true;
+        navigate('world');
+      });
+    } else if (state.guestSaveNoticePending) {
+      guestSaveNotice();
+      state.guestSaveNoticePending = false;
+    }
     ExperienceUI.mount();DraftAIUI.mount(); ScheduleUI.mount(); state.dirty = false; PeopleUI.restore(route); ConnectionsUI.restore(route);ExperienceUI.refreshReviewSummary();
     const section=params.get('section');if(['gd-today','gd-week','gd-records'].includes(section)){document.getElementById(section)?.focus();document.getElementById(section)?.scrollIntoView({block:'start'});}
     if (state.me && path==='history') await MediaUI.renderDrafts(state.me.owner_id);

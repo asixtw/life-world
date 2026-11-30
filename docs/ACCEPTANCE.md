@@ -1,5 +1,53 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-30 PR #30 獨立誕生主舞台
+
+- 新訪客保存首個目標後，原版驗收先在 `#world` 與預期 `#birth` 的斷言出現紅燈。新版通過獨立路由、導覽及待辦／習慣隱藏、三次觸控與鍵盤輸入、650ms／250ms 動畫鎖、正常動態小於 3.5 秒、重整接續及按鈕確認後才進世界。390×844 與 1440×844 的文案、主舞台和進入按鈕皆在首屏。
+- 測試確認 `egg-fine → egg-deep → first-hatch` 的呼叫與 Chromium 原生播放。開啟聲音偏好時，世界 BGM 在誕生場景以 Web Audio 開始循環，按按鈕進世界時沒有停播或重啟。三首正式 BGM 的解碼、接縫與多聲部測試均通過。
+- 首次確認驗收計入「走進我的世界」，共 11 次操作。保留 60 秒、三習慣首屏、寫入次數及重送冪等的斷言。PWA 模擬每次讀取延遲 120ms 時，初測桌面重整儀式出現版面位移。讓主舞台跨欄後，320、390、768、1440 四種寬度的 `#birth` 冷啟 CLS 複測皆為 0。
+- 目標、世界與音樂測試使用本機隔離資料。隔離埠 8012 已關閉，原本的 8001 仍在監聽。實體裝置與部署驗收為 NOT RUN。
+
+| 測試 | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| `node --test tests/*.cjs` | 76 | 0 | 0 |
+| `test_birth_interaction.py` | 8 | 0 | 0 |
+| `test_onboarding.py` | 4 | 0 | 0 |
+| `test_today.py` | 4 | 0 | 0 |
+| `test_logout_recovery.py` | 4 | 0 | 0 |
+| `test_product_guide_integration.py` | 20 | 0 | 0 |
+| `tests/test_bgm_seamless.py` | 3 | 0 | 0 |
+| Alpha、測試帳密、PWA 與前端契約補驗 | 20 | 0 | 0 |
+| 完整旅程與舊目標精靈補驗 | 9 | 0 | 0 |
+| 重整、首次設定與第一筆快速確認複驗 | 6 | 0 | 0 |
+
+隔離服務以 `.venv/bin/python -m browser_tests.clock_server --data-dir /tmp/lw-b10-browser.J2qaN4/data --clock-file /tmp/lw-b10-browser.J2qaN4/clock --port 8012` 啟動。關鍵測試命令如下。
+
+```bash
+node --test tests/*.cjs
+LIFEWORLD_TEST_URL=http://127.0.0.1:8012 LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-b10-browser.J2qaN4/clock \
+  PYTHONPATH=/tmp/lw-pytest-wakeup:tests PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest \
+  browser_tests/test_birth_interaction.py browser_tests/test_onboarding.py browser_tests/test_today.py \
+  browser_tests/test_logout_recovery.py browser_tests/test_product_guide_integration.py tests/test_bgm_seamless.py \
+  -q --tb=short -p no:cacheprovider --junitxml=/tmp/lw-b10-key.xml
+```
+
+用同一服務網址與 `PYTHONPATH` 補驗。
+
+```bash
+LW_PWA_EVIDENCE_DIR=/tmp/lw-b10-pwa .venv/bin/python -m pytest \
+  browser_tests/test_public_alpha_ui.py browser_tests/test_public_password_browser.py \
+  browser_tests/test_lw_pwa_baseline.py tests/test_frontend_audio_birth_lifecycle.py \
+  tests/test_frontend_today.py -q --tb=short -p no:cacheprovider --junitxml=/tmp/lw-b10-extra.xml
+LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-b10-browser.J2qaN4/clock .venv/bin/python -m pytest \
+  browser_tests/test_journey.py browser_tests/test_goal_flow.py -q --tb=short -p no:cacheprovider
+.venv/bin/python -m pytest \
+  browser_tests/test_birth_interaction.py::test_unfinished_birth_is_shared_by_world_and_birth_after_reload \
+  browser_tests/test_onboarding.py browser_tests/test_today.py::test_first_confirmation_within_eleven_clicks \
+  -q --tb=short -p no:cacheprovider
+```
+
+Playwright 截圖位於 `/tmp/birth-mobile-egg.png`、`/tmp/birth-mobile-cracked.png`、`/tmp/birth-mobile-hatched.png` 與 `/tmp/birth-desktop-hatched.png`。舊測試產物已恢復至原版本。設計盤點見[獨立誕生主畫面](ux/HERITAGE_RESTORE_PR30.md#獨立誕生主畫面)。
+
 ## 2026-11-30 PR #30 心血還原與前端反應速度
 
 - Browser 首次流程驗證兩個孵化入口、三下順序、Lumi 第三下才出現、正常動態全程少於 3.5 秒、三段音效呼叫、重整接續與減少動態。390×844 保留今日三個「做完了」、48px 頂欄與四個 60px 底欄按鈕。首次確認上限 10 次，測試中的上手時間在 60 秒內。

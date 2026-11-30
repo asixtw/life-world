@@ -6,22 +6,27 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../app/static/birth.js'), 'utf8');
 
-function setup(reduced = false, home = false, saved = new Map()) {
-  const callbacks = [], timers = [], sounds = [];
-  const egg = {disabled: false, attributes: {}, addEventListener: (_, fn) => callbacks.push(fn), setAttribute(name, value) {this.attributes[name] = value;}};
-  const status = {textContent: '', focus() {}}, lumi = {hidden: true}, enter = {hidden: true, focused: 0, focus() {this.focused++;}};
-  const children = {'[data-birth-egg]': egg, '[data-birth-status]': status, '[data-birth-lumi]': lumi, '[data-birth-enter]': enter};
-  if (home) delete children['[data-birth-enter]'];
-  children['.hero-copy h2'] = {};
-  children['.birth-prompt'] = {};
-  const stage = saved.get('lifeworld:home-hatch:synthetic-owner');
-  const root = {dataset: {stage: ['1', '2'].includes(stage) ? stage : '0'}, isConnected: true, querySelector: name => children[name]};
+const owner = 'synthetic-owner';
+const key = 'lifeworld:home-hatch:' + owner;
+
+function setup(reduced = false, saved = new Map()) {
+  const eggClicks = [], enterClicks = [], timers = [], sounds = [];
+  const egg = {disabled: false, addEventListener: (_, fn) => eggClicks.push(fn), setAttribute() {}};
+  const status = {}, greeting = {}, lumi = {hidden: true};
+  const enter = {hidden: true, focused: 0, focus() {this.focused++;},
+    addEventListener: (_, fn) => enterClicks.push(fn)};
+  const children = {'[data-birth-egg]': egg, '[data-birth-status]': status, '[data-birth-lumi]': lumi,
+    '[data-birth-enter]': enter, '#birth-title': {}, '.birth-prompt': greeting, '[data-birth-progress]': {}};
+  const stored = saved.get(key);
+  const stage = {1: '1', 2: '2', revealed: '3', done: '3'}[stored] ?? '0';
+  const root = {dataset: {stage, revealed: String(stage === '3')}, isConnected: true, querySelector: name => children[name]};
   const window = {matchMedia: () => ({matches: reduced}), setTimeout: (fn, ms) => {timers.push({fn, ms});}, WorldAudio: {play: event => sounds.push(event)}};
   const localStorage = {getItem: key => saved.get(key), setItem: (key,value) => saved.set(key,value)};
   vm.runInNewContext(source, {window, localStorage, document: {querySelector: () => root}, fetch: () => {throw new Error('孵化不得呼叫 API');}});
-  window.BirthUI.mount('synthetic-owner');
-  return {api: window.BirthUI, root, egg, status, lumi, enter, timers, sounds,
-    click: () => callbacks.forEach(fn => fn()),
+  window.BirthUI.mount(owner);
+  return {api: window.BirthUI, root, egg, greeting, lumi, enter, timers, sounds,
+    click: () => eggClicks.forEach(fn => fn()),
+    enterWorld: () => enterClicks.forEach(fn => fn()),
     tick: () => timers.shift()?.fn(),
   };
 }
@@ -60,29 +65,39 @@ test('既有顯示保留可讀狀態、三階段按鈕與美術 fallback 標記'
   assert.equal((html.match(/data-egg-art/g) || []).length, 4);
 });
 
-test('首頁三段孵化可接續，完成後不重播，標記依 owner 隔離', () => {
+test('獨立孵化可接續，走進世界才標完成，進度依 owner 隔離', () => {
   const saved = new Map();
-  const h = setup(true, true, saved);
-  const owner = 'synthetic-owner';
-  const message = '今天也一起完成一件事吧。';
-  h.api.prepareHome(owner);
-  assert.match(h.api.homeView(owner, '<span>Lumi</span>', message), /data-stage="0"/);
+  const h = setup(true, saved);
+  h.api.prepare(owner);
+  assert.match(h.api.view('<span>Lumi</span>', owner), /data-stage="0"/);
+  assert.equal(h.api.pending(owner), true);
+  assert.equal(h.api.pending('another-owner'), false);
+  h.enterWorld();
+  assert.equal(saved.get(key), 'pending');
   h.click();
   assert.equal(h.lumi.hidden, true);
   assert.deepEqual(h.sounds, ['egg-fine']);
-  const reloaded = setup(true, true, saved);
-  assert.match(reloaded.api.homeView(owner, '<span>Lumi</span>', message), /data-stage="1"/);
+  const reloaded = setup(true, saved);
   assert.match(reloaded.api.view('<span>Lumi</span>', owner), /data-stage="1"/);
   reloaded.click(); reloaded.tick(); reloaded.click();
-  assert.equal(saved.get('lifeworld:home-hatch:' + owner), '2');
+  assert.equal(saved.get(key), '2');
   assert.equal(reloaded.lumi.hidden, true);
   reloaded.tick();
   assert.equal(reloaded.lumi.hidden, false);
   assert.equal(reloaded.egg.hidden, true);
-  assert.equal(reloaded.status.textContent, '你好，我是 Lumi。從現在起，我們一起慢慢走。');
+  assert.equal(reloaded.greeting.textContent, '你好，我是 Lumi。從現在起，我們一起慢慢走。');
   assert.deepEqual(reloaded.sounds, ['egg-deep', 'first-hatch']);
-  const hatched = setup(true, true, saved).api.homeView(owner, '<span>Lumi</span>', message);
-  assert.match(hatched, /<p>今天也一起完成一件事吧。<\/p>/);
-  assert.doesNotMatch(hatched, /data-birth-egg/);
-  assert.doesNotMatch(h.api.homeView('another-owner', '<span>Lumi</span>', message), /data-birth-egg/);
+  assert.equal(saved.get(key), 'revealed');
+  const hatched = setup(true, saved);
+  const html = hatched.api.view('<span>Lumi</span>', owner);
+  assert.match(html, /data-stage="3" data-revealed="true"/);
+  assert.doesNotMatch(html, /data-birth-enter hidden|data-birth-lumi hidden/);
+  assert.deepEqual(hatched.sounds, []);
+  assert.equal(hatched.api.pending(owner), true);
+  hatched.enterWorld();
+  assert.equal(saved.get(key), 'done');
+  assert.equal(hatched.api.pending(owner), false);
+  // 已開啟的舊分頁仍可能觸發輸入，不能覆寫另一頁已完成的狀態。
+  reloaded.api.prepare(owner);
+  assert.equal(saved.get(key), 'done');
 });

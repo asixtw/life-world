@@ -48,30 +48,13 @@
 .today-lumi h2, .today-lumi p, .today-repair p { margin: 0; }
 .today-lumi h2 { font-size: 1.1rem; }
 .today-portrait { object-fit: contain; }
-.today-lumi .today-portrait, .today-lumi .birth-egg {
+.today-lumi .today-portrait {
   filter: drop-shadow(0 6px 5px #46301e55);
 }
-.today-lumi [data-home-birth] { display: contents; }
-.today-lumi [data-home-birth]:has([data-birth-lumi][hidden]) .hero-copy {
-  grid-column: 1 / -1;
-  justify-self: center;
-  text-align: center;
-}
-.today-lumi [data-home-birth]:has([data-birth-lumi][hidden]) h2 { display: none; }
-.today-lumi .birth-scene, .today-lumi > .today-portrait {
+.today-lumi > .today-portrait {
   grid-column: 2;
   grid-row: 1;
 }
-.today-lumi .birth-scene { min-height: 0; padding: 0; }
-.today-page .today-lumi:has([data-birth-lumi][hidden]) { min-height: 208px; }
-.today-lumi .birth-scene:has([data-birth-lumi][hidden]) {
-  position: absolute;
-  grid-column: auto;
-  grid-row: auto;
-  inset: 0 0 76px;
-}
-.today-lumi [data-birth-lumi] { position: static; }
-.today-lumi .birth-egg { width: 128px; height: 128px; min-height: 0; margin: 0; }
 .today-first-tip { margin: 0; font-size: .8125rem; color: var(--muted); }
 .today-habits h2 { font-size: 1.35rem; margin: 0 0 .25rem; }
 .today-habits ul { list-style: none; padding: 0; margin: 0; }
@@ -114,7 +97,7 @@
 
 .world-welcome h1, .world-welcome p { margin: 0; }
 .world-welcome h1 { font-size: clamp(1.15rem, 4vw, 1.5rem); }
-.world-welcome p, [data-home-birth] .hero-copy p { font-size: .875rem; }
+.world-welcome p { font-size: .875rem; }
 .world-extras { max-width: 42rem; margin: 1rem auto 0; }
 .today-lumi .world-cabinet { display: block; width: clamp(65px, 15%, 100px); right: 4%; bottom: 3%; z-index: -1; }
 .today-lumi .world-plant { display: block; width: clamp(36px, 9%, 64px); left: 5%; bottom: 5%; z-index: -1; }
