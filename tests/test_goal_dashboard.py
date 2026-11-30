@@ -145,6 +145,28 @@ def test_detail_habits_expose_schedule_count_next_date_and_versions(client):
         assert a['quantityVersions'][0]['quantity']=='1'
 
 
+def test_weekly_tasks_count_only_distinct_scheduled_confirmed_days(app, client):
+    setup_user(client)
+    body = {
+        'request_id': 'weekly', 'title': '每週運動', 'outcome': '規律活動',
+        'deadline': '2026-11-06',
+        'actions': [
+            {'title': title, 'cycle': 'week', 'weekdays': [0, 2, 4],
+             'dates': ['2026-10-28', '2026-10-30', '2026-11-02']}
+            for title in ('運動', '伸展', '準備')
+        ],
+    }
+    created = client.post('/api/goals', json=body)
+    assert created.status_code == 201
+    goal = created.json()
+    advance(app)
+    for index, day in enumerate(('2026-10-27', '2026-10-28', '2026-10-28')):
+        entry = draft(client, goal, occurred_at=day+'T00:10:00+08:00')
+        assert client.post('/api/drafts/'+entry['id']+'/confirm',
+                           json=confirm_payload(entry, 'weekly-'+str(index))).status_code == 201
+    assert dashboard(client, goal)['weeklyTasks'] == {'confirmed': 1, 'scheduled': 6}
+
+
 def test_postgresql_dashboard_uses_native_timestamp_and_boolean_sql():
     """驗證方言契約；此 stub 不冒充真 PostgreSQL 連線驗收。"""
     from contextlib import contextmanager

@@ -1,11 +1,14 @@
 """DB共用限流與Alpha配額；識別經HMAC，不讀取或記錄憑證。"""
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import ipaddress
 import logging
+import re
 from .errors import DomainError
+from .media import is_multipart_upload
+from .postgres import execute_batch
 
 log=logging.getLogger(__name__)
 
@@ -65,6 +68,8 @@ class AuthRateLimiter:
 
     def take(self,c,scope,identifier,limit,seconds=None,capacity=False):
         """列鎖／SQLite寫鎖包住首次插入及門檻，拒絕不延長首次起算視窗。"""
+        if self.backend == 'postgresql':
+            return self.take_many(c, [(scope, identifier, limit, seconds, capacity)])
         now=self.clock().astimezone(timezone.utc)
         key=hmac.new(self.settings.auth_rate_secret.encode(),(scope+'\0'+identifier).encode(),hashlib.sha256).hexdigest()
         c.execute('INSERT INTO auth_rate_buckets(scope,key_hash,window_started_at,attempts) VALUES (?,?,?,0) ON CONFLICT(scope,key_hash) DO NOTHING',(scope,key,now.isoformat()))
@@ -81,6 +86,60 @@ class AuthRateLimiter:
         c.execute('UPDATE auth_rate_buckets SET window_started_at=?,attempts=? WHERE scope=? AND key_hash=?',(started.isoformat(),used+1,scope,key))
         return None
 
+    def take_many(self, c, rules):
+        """按原順序記次，第一個拒絕之後的桶不變更。"""
+        if self.backend != 'postgresql':
+            for rule in rules:
+                error = self.take(c, *rule)
+                if error:
+                    return error
+            return None
+        return self._take_postgres(c, rules)[1]
+
+    def _take_postgres(self, c, rules, before=()):
+        """可在同一趟先讀取容量快照，再依序核發桶額度。"""
+        now = self.clock().astimezone(timezone.utc)
+        ctes, checks, parameters, keys = [], [], [], []
+        for index, (scope, identifier, limit, seconds, _) in enumerate(rules):
+            key = hmac.new(self.settings.auth_rate_secret.encode(),
+                           (scope+'\0'+identifier).encode(), hashlib.sha256).hexdigest()
+            keys.append(key)
+            cutoff = (now - timedelta(seconds=seconds)).isoformat() if seconds is not None else None
+            guard = f'WHERE EXISTS (SELECT 1 FROM bucket_{index-1})' if index else ''
+            # UPSERT 在同一列鎖上比較期限與計數，首筆競爭及已存在的桶共用一條路徑。
+            ctes.append(f"""bucket_{index} AS (
+                INSERT INTO auth_rate_buckets AS b(scope,key_hash,window_started_at,attempts)
+                SELECT ?::text, ?::text, ?::timestamptz, 1 {guard}
+                ON CONFLICT (scope,key_hash) DO UPDATE SET
+                    window_started_at=CASE WHEN b.window_started_at<=?::timestamptz
+                        THEN excluded.window_started_at ELSE b.window_started_at END,
+                    attempts=CASE WHEN b.window_started_at<=?::timestamptz THEN 1 ELSE b.attempts+1 END
+                WHERE b.window_started_at<=?::timestamptz OR b.attempts<?::integer
+                RETURNING 1)""")
+            checks.append(f'EXISTS (SELECT 1 FROM bucket_{index})')
+            parameters.extend((scope, key, now.isoformat(), cutoff, cutoff, cutoff, limit))
+        sql = 'WITH ' + ','.join(ctes) + ' SELECT ' + ','.join(checks)
+        if before:
+            *previous, result = execute_batch(c, [*before, (sql, tuple(parameters))])
+        else:
+            previous, result = (), c.execute(sql, parameters)
+        row = result.fetchone()
+        for index, (scope, _, _, seconds, capacity) in enumerate(rules):
+            if row[index]:
+                continue
+            if capacity:
+                return previous, DomainError(409,'alpha_capacity_reached','本輪 Alpha 測試額度已滿；已保存內容仍可查看，請留意後續開放。')
+            # 否決的 UPSERT 已鎖住列。用下一個快照取得競爭後實際生效的視窗。
+            started = datetime.fromisoformat(c.execute(
+                'SELECT window_started_at FROM auth_rate_buckets WHERE scope=? AND key_hash=?',
+                (scope, keys[index])).fetchone()[0])
+            error = DomainError(429,'rate_limited','操作過於頻繁，請稍後再試。')
+            error.headers = {'X-RateLimit-Scope': scope,
+                             'Retry-After': str(max(1, int(seconds - (now-started).total_seconds() + .999))),
+                             'Cache-Control': 'no-store'}
+            return previous, error
+        return previous, None
+
     def reset_account(self,c,username):
         key=hmac.new(self.settings.auth_rate_secret.encode(),('login_account_fail\0'+username.lower()).encode(),hashlib.sha256).hexdigest()
         c.execute('UPDATE auth_rate_buckets SET attempts=0,window_started_at=? WHERE scope=? AND key_hash=?',(self.clock().isoformat(),'login_account_fail',key))
@@ -90,7 +149,8 @@ class AuthRateLimiter:
         source=self.source(request)
         if self.settings.auth_source_mode=='shared':
             # 無法證實代理來源時不採信XFF；共用桶只能是粗全域，不能假裝單一使用者。
-            error=self.take(c,'login_global_attempt','v2:all',3000,86400) or self.take(c,'login_source_attempt','v2:unverified-global',1000,3600)
+            error=self.take_many(c,[('login_global_attempt','v2:all',3000,86400,False),
+                                    ('login_source_attempt','v2:unverified-global',1000,3600,False)])
             if error:return error
             from .security import digest
             token=request.cookies.get('lw_session')
@@ -99,8 +159,8 @@ class AuthRateLimiter:
                 if row and datetime.fromisoformat(row['expires_at'])>self.clock():
                     return self.take(c,'login_source_attempt','v2:session:'+row['token_hash'],30,900)
             return None
-        return (self.take(c,'login_global_attempt','all',3000,86400)
-                or self.take(c,'login_source_attempt',source,30,900))
+        return self.take_many(c,[('login_global_attempt','all',3000,86400,False),
+                                 ('login_source_attempt',source,30,900,False)])
 
     def failure(self,c,username):
         if not self.enabled:return None
@@ -109,16 +169,18 @@ class AuthRateLimiter:
     def guest_admission(self,c,request):
         if not self.enabled:return
         source=self.source(request)
+        rules = []
         if self.settings.access_mode=='public_alpha':
             if not self.settings.alpha_writes_enabled:raise DomainError(503,'alpha_paused','Alpha 暫停新增，已保存內容仍可查看。')
             # 公開切換前已存在的Guest也計入硬上限；外層AlphaDatabase寫入鎖防競爭。
             guests=c.execute("SELECT count(*) AS n FROM users WHERE status='guest'").fetchone()['n']
             if guests>=self.settings.alpha_worlds_total:
                 raise DomainError(409,'guest_capacity_reached','目前訪客世界數量已滿；已保存內容仍可查看。')
-            for scope,limit,seconds in [('alpha_worlds_total',self.settings.alpha_worlds_total,None),('alpha_worlds_daily',self.settings.alpha_worlds_daily,86400)]:
-                error=self.take(c,scope,'all',limit,seconds,capacity=seconds is None)
-                if error:raise error
-        error=self.take(c,'guest_source_create','v2:unverified-global' if self.settings.auth_source_mode=='shared' else source,1000 if self.settings.auth_source_mode=='shared' else 10,3600)
+            rules.extend([('alpha_worlds_total','all',self.settings.alpha_worlds_total,None,True),
+                          ('alpha_worlds_daily','all',self.settings.alpha_worlds_daily,86400,False)])
+        shared = self.settings.auth_source_mode == 'shared'
+        rules.append(('guest_source_create','v2:unverified-global' if shared else source,1000 if shared else 10,3600,False))
+        error=self.take_many(c,rules)
         if error:raise error
 
 
@@ -130,20 +192,39 @@ class AlphaDatabase:
 
     def __getattr__(self,name):return getattr(self.inner,name)
 
-    def logical_bytes(self,c):
-        # Application row payload budget, not Cloud SQL physical/index/backup quota.
-        import json,re
-        if self.backend=='postgresql':
-            tables=[r['name'] for r in c.execute("SELECT relname AS name FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relkind='r'").fetchall()]
-        else:tables=[r['name'] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
-        total=0
-        for table in tables:
+    PG_TABLES = "SELECT relname AS name FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relkind='r'"
+    PG_LOCK = 'SELECT pg_advisory_xact_lock(1420000001)'
+
+    @staticmethod
+    def _budget_tables(rows):
+        names=[]
+        for row in rows:
+            table = row['name']
             if table=='schema_migrations':continue # immutable deployment receipts, runtime has no access
             if not re.fullmatch('[a-z_][a-z0-9_]*',table):raise protection_unavailable()
-            if self.backend=='postgresql':
-                total+=int(c.execute('SELECT COALESCE(sum(octet_length(to_jsonb(budget_row)::text)),0) AS bytes FROM "'+table+'" budget_row').fetchone()['bytes'])
-            else:
-                total+=sum(len(json.dumps(dict(row),ensure_ascii=False,default=str,separators=(',',':')).encode()) for row in c.execute('SELECT * FROM "'+table+'"').fetchall())
+            names.append(table)
+        return names
+
+    @staticmethod
+    def _budget_part(table):
+        return f'SELECT COALESCE(sum(octet_length(to_jsonb(budget_row)::text)),0) AS bytes FROM "{table}" budget_row'
+
+    def logical_bytes(self,c):
+        """計算應用程式 row payload，容量單位與既有資料相同。"""
+        import json
+        catalog = (self.PG_TABLES if self.backend == 'postgresql'
+                   else "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        names = self._budget_tables(c.execute(catalog).fetchall())
+        if not names:
+            return 0
+        if self.backend=='postgresql':
+            # 單一聚合查詢，避免冷啟動時對每張表各跑一趟往返（目前約 40+ 張表會拖到 10 秒以上）。
+            parts=[self._budget_part(table) for table in names]
+            row=c.execute('SELECT COALESCE(sum(bytes),0) AS bytes FROM ('+' UNION ALL '.join(parts)+') sizes').fetchone()
+            return int(row['bytes'])
+        total=0
+        for table in names:
+            total+=sum(len(json.dumps(dict(row),ensure_ascii=False,default=str,separators=(',',':')).encode()) for row in c.execute('SELECT * FROM "'+table+'"').fetchall())
         return total
 
     def storage_gate(self,c):
@@ -154,41 +235,109 @@ class AlphaDatabase:
         return self.connect(write=True,owner=owner,authentication=True)
 
     @contextmanager
-    def connect(self,write=False,owner=None,authentication=False):
-        with self.inner.connect(write=write,owner=owner) as c:
-            if write:
-                if self.backend=='postgresql':c.execute('SELECT pg_advisory_xact_lock(?)',(1420000001,))
-                before_bytes=self.logical_bytes(c)
-            if write and owner and not authentication:
-                self.limiter._check_config()
-                s=self.limiter.settings
-                if not s.alpha_writes_enabled:raise DomainError(503,'alpha_paused','Alpha 暫停寫入，已保存內容仍可查看。')
-                for scope,key,limit in [('alpha_writes_total','all',s.alpha_global_writes),('alpha_owner_writes',owner,s.alpha_owner_writes)]:
-                    error=self.limiter.take(c,scope,key,limit,capacity=True)
-                    if error:raise error
+    def session_revocation(self):
+        """撤銷只會刪除 session，保留寫鎖以便與容量快照及身分寫入序列化。"""
+        with self.inner.connect(write=True) as c:
+            if self.backend == 'postgresql':
+                c.execute(self.PG_LOCK)
             yield c
-            if write:
-                after_bytes=self.logical_bytes(c)
-                # Allow revocation/shrinking if an operator lowered the cap below existing usage.
-                if after_bytes>self.limiter.settings.alpha_storage_bytes and after_bytes>=before_bytes:
-                    raise DomainError(409,'storage_capacity_reached','目前保存容量已滿；既有資料仍可讀取，請聯絡測試支援。')
+
+    def _pg_budget_sql(self, names, before=None, snapshot=None):
+        """重用未修改表的精確大小，統計關閉或可見快照變化時重新精算。"""
+        parts = []
+        if before is not None:
+            if re.fullmatch(r'[0-9]+:[0-9]+:[0-9,]*', snapshot) is None:
+                raise protection_unavailable()
+            prefix = (f"WITH budget_state AS MATERIALIZED (SELECT current_setting('track_counts') = 'off' OR "
+                      f"pg_current_snapshot()::text <> '{snapshot}' AS rescan) ")
+        for table in names:
+            size = f'({self._budget_part(table)})'
+            if before is not None:
+                oid = f"'{table}'::regclass"
+                size = f"""CASE WHEN (SELECT rescan FROM budget_state) OR
+                    pg_stat_get_xact_tuples_inserted({oid}) +
+                    pg_stat_get_xact_tuples_updated({oid}) +
+                    pg_stat_get_xact_tuples_deleted({oid}) > 0 THEN {size} ELSE {before[table]} END"""
+            parts.append(f'SELECT \'{table}\' AS name, {size} AS bytes')
+        sql = ' UNION ALL '.join(parts)
+        if before is not None:
+            return prefix + sql
+        return 'SELECT sizes.*,pg_current_snapshot()::text AS snapshot FROM (' + sql + ') sizes'
+
+    @contextmanager
+    def connect(self,write=False,owner=None,authentication=False):
+        if not write:
+            with self.inner.connect(owner=owner) as c:
+                yield c
+            return
+        rules = []
+        if owner and not authentication:
+            self.limiter._check_config()
+            s = self.limiter.settings
+            if not s.alpha_writes_enabled:
+                raise DomainError(503,'alpha_paused','Alpha 暫停寫入，已保存內容仍可查看。')
+            rules = [('alpha_writes_total','all',s.alpha_global_writes,None,True),
+                     ('alpha_owner_writes',owner,s.alpha_owner_writes,None,True)]
+        with self._write(owner, rules) as (c, error):
+            if error:
+                raise error
+            yield c
+
+    def source_write(self, identifier, limit):
+        """來源限流獨立提交，無效的請求也消耗來源額度。"""
+        with self._write(None, [('alpha_owner_writes', identifier, limit, 3600, False)]) as (_, error):
+            return error
+
+    @contextmanager
+    def _write(self, owner, rules):
+        cap = self.limiter.settings.alpha_storage_bytes
+        storage_error = DomainError(409,'storage_capacity_reached','目前保存容量已滿；既有資料仍可讀取，請聯絡測試支援。')
+        options = {'setup': self.PG_TABLES} if self.backend == 'postgresql' else {}
+        with self.inner.connect(write=True, owner=owner, **options) as c:
+            if self.backend == 'postgresql':
+                names = self._budget_tables(c.setup_result)
+                # 一次取得各表精確大小，並在相同網路往返執行本次需要的桶。
+                sql = self._pg_budget_sql(names) if names else 'SELECT NULL AS name, 0 AS bytes WHERE FALSE'
+                start = [(self.PG_LOCK, ()), (sql, ())]
+                results, error = self.limiter._take_postgres(c, rules, start) if rules else (execute_batch(c, start), None)
+                before = results[-1].fetchall()
+                sizes = {row['name']: int(row['bytes']) for row in before}
+                yield c, error
+                if sizes:
+                    after = self._pg_budget_sql(names, before=sizes, snapshot=before[0]['snapshot'])
+                    total_before = sum(sizes.values())
+                    # 超過容量後，只有本次確實縮減資料才能提交。
+                    c.check_on_commit(f'(SELECT sum(bytes) FROM ({after}) sizes) >= {max(cap+1, total_before)}',
+                                      storage_error)
+            else:
+                before = self.logical_bytes(c)
+                error = self.limiter.take_many(c, rules)
+                yield c, error
+                after = self.logical_bytes(c)
+                if after > cap and after >= before:
+                    raise storage_error
 
 
 class AlphaBodyLimit:
-    """限制 JSON 寫入；媒體由獨立串流護欄負責，避免錄音誤套64KiB。"""
+    """限制 JSON 寫入；multipart 上傳由獨立的串流護欄負責。"""
     def __init__(self,app,max_bytes=65536):self.app,self.max_bytes=app,max_bytes
 
     async def __call__(self,scope,receive,send):
-        if scope['type']!='http' or not scope['path'].startswith('/api/') or scope['path']=='/api/media/recognize' or scope['method'] in ('GET','HEAD','OPTIONS'):
+        if scope['type']!='http' or not scope['path'].startswith('/api/') or is_multipart_upload(scope) or scope['method'] in ('GET','HEAD','OPTIONS'):
             return await self.app(scope,receive,send)
         from starlette.responses import JSONResponse
+        path, method = scope['path'], scope['method']
+        # 20,000 字元的 JSON 最多可能每字使用 12 bytes（跳脫後的代理對）。
+        note_write = (method == 'POST' and path == '/api/notes') or (
+            method == 'PATCH' and re.fullmatch(r'/api/notes/[^/]+', path))
+        limit = max(self.max_bytes, 256 * 1024) if note_write else self.max_bytes
         chunks=[];size=0
         while True:
             event=await receive()
             if event['type']=='http.disconnect':return
             chunk=event.get('body',b'');size+=len(chunk)
-            if size>self.max_bytes:
-                return await JSONResponse({'error':{'code':'alpha_body_too_large','message':'Alpha單次輸入超過64KiB，請縮短後重試。'}},status_code=413,headers={'Cache-Control':'no-store'})(scope,receive,send)
+            if size>limit:
+                return await JSONResponse({'error':{'code':'alpha_body_too_large','message':f'單次輸入超過 {limit // 1024} KiB，請縮短後重試。'}},status_code=413,headers={'Cache-Control':'no-store'})(scope,receive,send)
             chunks.append(chunk)
             if not event.get('more_body',False):break
         sent=False

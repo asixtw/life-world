@@ -97,6 +97,8 @@ def test_v05_silence_error_retry_and_asr_review(page, wireframe_url):
     page.get_by_role('button', name='重試本次發言', exact=True).click()
     expect(page.locator('.theater-transcript')).to_contain_text('這句失敗後仍要保留。')
     assert page.locator('[data-speaker="user"]').filter(has_text='這句失敗後仍要保留。').count() == 1
+    # 等待重試後的角色逐句回覆完成，再開始操作獨立的轉錄校對。
+    expect(page.locator('.theater-pending')).to_have_count(0)
     page.get_by_role('button', name='錄音轉文字（模擬）', exact=True).click()
     page.get_by_role('button', name='模擬拒絕麥克風', exact=True).click()
     expect(page.locator('.theater-asr')).to_contain_text('仍可直接打字')

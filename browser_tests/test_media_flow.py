@@ -5,26 +5,27 @@ import os
 import pytest
 from playwright.sync_api import expect
 from test_journey import BASE, PNG, page
+from test_release_a_delivery import base as no_ai_base
 
 
-def prepare(page):
+def prepare(page, base=BASE):
     """以 API 準備虛構世界，測試集中於這次新增的操作。"""
-    page.goto(BASE)
-    me = page.request.post(BASE + '/api/auth/guest').json()
+    page.goto(base)
+    me = page.request.post(base + '/api/auth/guest').json()
     headers = {'X-CSRF-Token': me['csrf_token']}
-    page.request.put(BASE + '/api/profile', headers=headers,
+    page.request.put(base + '/api/profile', headers=headers,
                      data={'name': '素材驗收者', 'bio': '保留真實素材', 'timezone': 'Asia/Taipei'})
-    today = date.fromisoformat(page.request.get(BASE + '/api/auth/me').json()['today'])
-    result = page.request.post(BASE + '/api/goals', headers=headers, data={
+    today = date.fromisoformat(page.request.get(base + '/api/auth/me').json()['today'])
+    result = page.request.post(base + '/api/goals', headers=headers, data={
         'request_id': 'media-goal', 'title': '素材測試目標', 'outcome': '完成一份作品',
         'deadline': (today + timedelta(days=40)).isoformat(),
         'actions': [{'title': name, 'dates': [today.isoformat()]} for name in ['閱讀', '整理', '分享']]})
     assert result.status == 201
     # 辨識只供已註冊帳號；測試密碼執行期產生，不落盤。
     import secrets
-    claimed=page.request.post(BASE+'/api/auth/claim',headers=headers,data={'username':'media_'+secrets.token_hex(6),'password':secrets.token_urlsafe(24)})
+    claimed=page.request.post(base+'/api/auth/claim',headers=headers,data={'username':'media_'+secrets.token_hex(6),'password':secrets.token_urlsafe(24)})
     assert claimed.status==200
-    page.goto(BASE + '/#record')
+    page.goto(base + '/#record')
     page.reload()  # API 準備後重新載入身分，避免只改 hash 沿用匿名頁面的記憶體狀態。
     expect(page.locator('#record-form')).to_be_visible()
 
@@ -54,10 +55,10 @@ def reveal_photo(page):
 
 
 @pytest.mark.parametrize('width', [390, 1440])
-def test_attachment_transcript_review_refresh_and_confirm(page, width, tmp_path):
+def test_attachment_transcript_review_refresh_and_confirm(page, width, tmp_path, no_ai_base):
     page.set_viewport_size({'width': width, 'height': 844})
-    prepare(page)
-    before = page.request.get(BASE + '/api/state').json()['rewards']['total']
+    prepare(page, no_ai_base)
+    before = page.request.get(no_ai_base + '/api/state').json()['rewards']['total']
     calls = []
     page.on('request', lambda req: calls.append(req.url) if '/api/media/recognize' in req.url else None)
     page.locator('#raw-text').fill('原本的文字')
@@ -89,10 +90,11 @@ def test_attachment_transcript_review_refresh_and_confirm(page, width, tmp_path)
     expect(page.locator('#review-form')).to_be_visible()
     reveal_photo(page)
     expect(page.get_by_text('虛構測試.png', exact=True)).to_be_visible()
-    assert page.request.get(BASE + '/api/state').json()['rewards']['total'] == before
+    assert page.request.get(no_ai_base + '/api/state').json()['rewards']['total'] == before
     page.get_by_role('button', name='我已核對，確認保存', exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
-    assert page.request.get(BASE + '/api/state').json()['rewards']['total'] > before
+    assert page.request.get(no_ai_base + '/api/state').json()['rewards']['total'] > before
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
@@ -126,7 +128,7 @@ def test_permission_denial_and_cancel_preserve_text(page):
     expect(page.locator('#raw-text')).to_have_value('拒絕權限也不能消失')
 
 
-def test_recorder_stops_tracks_and_never_uploads_automatically(page):
+def test_recorder_stops_tracks_and_never_uploads_automatically(page, no_ai_base):
     # 麥克風測試替身只驗證控制器；實機音質及 iOS 權限仍須另行驗收。
     page.add_init_script("""window.stoppedTracks=0;
       Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>({getTracks:()=>[{stop(){window.stoppedTracks++}}]})});
@@ -136,7 +138,7 @@ def test_recorder_stops_tracks_and_never_uploads_automatically(page):
         start(){this.state='recording'}
         stop(){this.state='inactive';this.dispatchEvent(new MessageEvent('dataavailable',{data:new Blob([new Uint8Array([26,69,223,163,1])],{type:'audio/webm'})}));this.dispatchEvent(new Event('stop'))}
       };""")
-    prepare(page)
+    prepare(page, no_ai_base)
     calls = []
     page.on('request', lambda req: calls.append(req.url) if '/api/media/recognize' in req.url else None)
     if page.get_by_role('tab',name='語音',exact=True).count():page.get_by_role('tab',name='語音',exact=True).click()
@@ -208,8 +210,15 @@ def test_navigation_cancel_and_return_keeps_local_draft(page):
     page.reload()
     page.locator('#nav').get_by_role('link', name='世界', exact=True).click()
     page.get_by_role('button',name='保留此裝置草稿並離開',exact=True).click()
+    # 保存草稿後才會切頁，等舊表單離開再返回，避免兩次導覽互相覆蓋。
+    record_form = page.locator('#record-form')
+    expect(record_form).to_be_hidden()
     page.goto(BASE + '/#record')
-    reveal_photo(page)
+    expect(record_form).to_be_visible()
+    photo_tab = record_form.get_by_role('tab', name='拍照／影像', exact=True)
+    expect(photo_tab).to_be_visible()
+    expect(photo_tab).to_be_enabled()
+    photo_tab.click()
     expect(page.get_by_text('虛構測試.png', exact=True)).to_be_visible()
 
 

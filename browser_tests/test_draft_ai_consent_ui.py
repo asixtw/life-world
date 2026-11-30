@@ -1,14 +1,20 @@
 """透過真本機授權API與明示Provider替身測UI；不可當真Gemini/Google/Alpha收據。"""
 import pytest
 from playwright.sync_api import expect
-from test_journey import page,BASE
+from test_journey import BASE, page, server_day
 from test_integration_person_details import seed,ART
 
 
 def review(page,raw='合成原始經歷。'):
     p,headers=seed(page)
-    response=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':'2026-10-27T00:00:00Z','contributions':[]});assert response.ok,response.text();d=response.json()
-    page.goto(BASE+'/#review/'+d['id']);page.reload();page.locator('[data-review-ai-controls] > summary').click()
+    response=page.request.post(BASE+'/api/experiences/drafts',headers=headers,data={'raw_text':raw,'occurred_at':server_day(page, -1) + 'T00:00:00Z','contributions':[]});assert response.ok,response.text();d=response.json()
+    # API 建好草稿後，從新文件載入核對頁，避免舊頁的 hash 渲染與重新啟動重疊。
+    page.goto('about:blank')
+    page.goto(BASE+'/#review/'+d['id'])
+    controls=page.locator('#review-form [data-review-ai-controls]')
+    expect(controls).to_be_visible()
+    if controls.get_attribute('open') is None:
+        controls.locator('summary').click()
     return d,headers
 
 
@@ -44,6 +50,7 @@ def test_manual_default_first_consent_cancel_and_reuse_keep_candidate_editable(p
     assert page.request.get(BASE+'/api/ai/usage').json()['calls']==2
     page.locator('#summary').fill('人工確認前再修改')
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     state=page.request.get(BASE+'/api/state').json();assert state['experiences'][0]['summary']=='人工確認前再修改' and len(state['rewards']['events'])==1
 
@@ -74,6 +81,7 @@ def test_provider_failure_preserves_manual_and_failure_receipts(page):
     usage=page.request.get(BASE+'/api/ai/usage').json();assert usage['calls']==2 and usage['reserved_microusd']==200
     page.locator('[name=draft_ai_mode][value=manual]').check()
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     assert page.request.get(BASE+'/api/state').json()['experiences'][0]['summary']=='失敗時保留的人工摘要'
 
@@ -123,7 +131,7 @@ def test_unavailable_capability_keeps_manual_and_does_not_call_provider(page):
 def test_step1_ai_intent_uses_existing_review_consent_not_early_provider(page):
     """真PG/授權API，Provider明示替身；選用意圖不是授權也不提前寫正式資料。"""
     from test_journey import set_occurred
-    seed(page);page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('第一步選AI仍須草稿授權。');set_occurred(page,'2026-10-27T12:00')
+    seed(page);page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('第一步選AI仍須草稿授權。');set_occurred(page,server_day(page, -1) + 'T12:00')
     requests=[];page.on('request',lambda r:requests.append(r.url) if '/suggest' in r.url and r.method=='POST' else None)
     page.locator('[name=moment_ai_mode][value=ai]').check()
     assert not requests and not page.request.get(BASE+'/api/state').json()['experiences']

@@ -24,6 +24,12 @@ def client(app):  # 提供自動關閉的 FastAPI 測試用戶端
         yield client  # 提供區塊或測試使用的資源，之後繼續清理
 
 
+@pytest.fixture
+def enable_person_simulation(monkeypatch):
+    # 只在驗證保留的舊路由契約時開旗標，模型仍使用測試替身。
+    monkeypatch.setenv('LIFEWORLD_PERSON_SIMULATION_ENABLED', 'true')
+
+
 def memory_closed_on_postgres(app, clients):
     """規格（表規格與擬真資料交接 v1.1）：relationship_features／relationship_memory_preferences 這一輪 PostgreSQL 不建。
     PostgreSQL 上改驗證功能關閉：兩表不存在、個人化 API 一律 503 memory_not_open、帳號資料不變。

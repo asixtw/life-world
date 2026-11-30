@@ -204,7 +204,7 @@ window.ExperienceUI=(()=>{
     form.querySelector('[data-experience-prev]').onclick=()=>{capture();show(Math.max(1,flow.currentStep-1));};
     form.querySelector('[data-experience-next]').onclick=async()=>{
       const next=form.querySelector('[data-experience-next]'),ownFlow=flow,step=flow.currentStep;
-      if(next.disabled)return;next.disabled=true;
+      if(next.disabled)return;const release=c.busyControl(next);
       try{
         if(step===1&&!await MomentUI.validate())return;
         if(flow!==ownFlow||!form.isConnected||flow.currentStep!==step)return;
@@ -214,10 +214,10 @@ window.ExperienceUI=(()=>{
         for(const field of section.querySelectorAll('input,textarea,select'))if(!field.reportValidity())return;
         if(step===1&&!form.elements.raw_text.value.trim()){c.toast('請先輸入或校對經歷文字。');return;}
         capture();show(Math.min(3,step+1));
-      }finally{if(next.isConnected)next.disabled=false;}
+      }finally{release();}
     };
     form.parentElement.dataset.recordWrapper='true';
-    const heading=form.parentElement.querySelector('.heading');heading.querySelector('.eyebrow').textContent='A MOMENT WORTH KEEPING';heading.before(form.querySelector('.moment-flow-head'),form.querySelector('#experience-step-track'));
+    const heading=form.parentElement.querySelector('.heading');heading.before(form.querySelector('.moment-flow-head'),form.querySelector('#experience-step-track'));
     const title=heading.querySelector('h1');title.id='experience-step-title';title.tabIndex=-1;
     MomentUI.mount(form,flow.organizeMode);ExperienceValidation.mount(form);c.state.experienceFlow=flow;show(c.state.validationReturnStep||previousStep);delete c.state.validationReturnStep;capture();
   }

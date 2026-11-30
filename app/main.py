@@ -23,6 +23,7 @@ from .security import require_registered
 from .errors import DomainError, require  # 共用領域錯誤與條件檢查
 from . import relation_sources
 from . import schemas  # 載入此模組需要的相依工具
+from .onboarding_metrics import OnboardingEvent, OnboardingMetrics
 from .service import LifeWorld  # 載入負責原子交易的領域服務
 from . import media
 from .auth_rate_limit import AuthRateLimiter, AlphaDatabase, AlphaBodyLimit, protection_unavailable
@@ -87,7 +88,9 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
     install_ai_routes(app)  # 保留既有GIS/IAP邊界；僅組裝預設停用的AI候選。
     audio_max_bytes=int(os.environ.get('LIFEWORLD_AUDIO_MAX_BYTES',str(policy.max_upload_bytes)))
     if not 1<=audio_max_bytes<=64*1024*1024:raise ValueError('Audio capacity must be bounded to 64MiB')
-    app.add_middleware(media.MediaBodyLimit, max_bytes=max(policy.max_upload_bytes,audio_max_bytes) + 65536)
+    app.add_middleware(media.MediaBodyLimit,
+                       max_bytes=max(policy.max_upload_bytes, audio_max_bytes) + media.MULTIPART_OVERHEAD,
+                       evidence_max_bytes=policy.max_upload_bytes + media.MULTIPART_OVERHEAD)
     if settings.access_mode=='public_alpha':app.add_middleware(AlphaBodyLimit)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.trusted_hosts))
 
@@ -110,7 +113,7 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
     async def security_headers(request, call_next):  # 檢查寫入來源並加入安全與快取標頭
         if settings.public_gate_closed:
             # 在限流、身分或業務處理之前封閉，確保公開請求不會連接DB。
-            safe=request.method in ('GET','HEAD') and (request.url.path in ('/','/health','/ready','/api/health','/api/capabilities') or request.url.path.startswith('/static/'))
+            safe=request.method in ('GET','HEAD') and (request.url.path in ('/','/intro','/intro/','/intro/v05','/intro/v05/','/health','/ready','/api/health','/api/capabilities') or request.url.path.startswith('/static/'))
             if request.url.path=='/api/auth/me' and request.method=='GET':
                 return JSONResponse({'error':{'code':'unauthenticated','message':'尚未登入。'}},status_code=401,headers={'Cache-Control':'no-store'})
             if not safe:
@@ -146,8 +149,9 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
             try:
                 source=limiter.source(request)
                 def source_write_gate():
-                    with service.db.connect(write=True) as c:
-                        return limiter.take(c,'alpha_owner_writes',('v2:global-write' if settings.auth_source_mode=='shared' else 'source-write:'+source),max(settings.alpha_source_writes,settings.alpha_global_writes) if settings.auth_source_mode=='shared' else settings.alpha_source_writes,3600)
+                    if settings.auth_source_mode == 'shared':
+                        return service.db.source_write('v2:global-write', max(settings.alpha_source_writes, settings.alpha_global_writes))
+                    return service.db.source_write('source-write:'+source, settings.alpha_source_writes)
                 error=await run_in_threadpool(source_write_gate)
                 if error:raise error
             except DomainError as exc:
@@ -155,10 +159,11 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
         # 未核准的 Cloud Run revision 只供健康／連線驗證，不接業務讀寫。
         if not settings.business_enabled and not settings.public_gate_closed and request.url.path not in ('/health', '/ready', '/api/health'):
             return JSONResponse({'error': {'code': 'business_api_disabled', 'message': '此服務尚未開放業務操作。'}}, status_code=503)
-        if request.url.path == '/api/media/recognize':
+        if media.is_multipart_upload(request.scope):
             # 在 multipart 解析前限制一般已知長度請求，路由內另有串流讀取上限。
+            limit = max(policy.max_upload_bytes, audio_max_bytes) if request.url.path == media.RECOGNIZE_PATH else policy.max_upload_bytes
             length = request.headers.get('content-length', '')
-            if length.isdigit() and int(length) > max(policy.max_upload_bytes,audio_max_bytes) + 65536:
+            if length.isdigit() and int(length) > limit + media.MULTIPART_OVERHEAD:
                 return JSONResponse({'error': {'code': 'upload_too_large', 'message': '素材超過目前本機傳輸上限。'}}, status_code=413)
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):  # 依目前條件選擇下一步處理分支
             origin = request.headers.get('origin')  # 保存「origin」供後續驗證或回傳使用
@@ -321,9 +326,9 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
                 'points':'accumulation_only','redemption_available':False}
 
     @app.post('/api/auth/guest', tags=['Identity'])  # 註冊此 HTTP 路由、例外處理器或中介層
-    def guest(request: Request, response: Response):  # 取得既有訪客身分或建立新的訪客世界
+    def guest(request: Request, response: Response, timezone: str = 'Asia/Taipei'):  # 取得既有訪客身分或建立新的訪客世界
         try:
-            result, token, created = service.guest(request.cookies.get('lw_session'),admission=lambda c:limiter.guest_admission(c,request))  # 取得既有訪客身分或建立新的訪客世界
+            result, token, created = service.guest(request.cookies.get('lw_session'),admission=lambda c:limiter.guest_admission(c,request),timezone=timezone)  # 取得既有訪客身分或建立新的訪客世界
         except DomainError:raise
         except Exception:raise protection_unavailable() from None
         response.status_code = 201 if created else 200  # 保存「response.status_code」供後續驗證或回傳使用
@@ -335,6 +340,19 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
     def me(request: Request):  # 回傳目前登入身分與 CSRF 代碼
         user, csrf = service.session(request.cookies.get('lw_session'))  # 核對登入期限，寫入操作另檢查 CSRF
         return service.public_user(user, csrf)  # 回傳回傳目前登入身分與 CSRF 代碼的結果
+
+    onboarding_metrics = OnboardingMetrics(data_dir)
+
+    @app.post('/api/onboarding/events', status_code=204, tags=['Onboarding'])
+    def onboarding_event(request: Request, data: OnboardingEvent):
+        owner = None if data.event == 'landing' else current(request, True)['id']
+        onboarding_metrics.record(data, service.now(), owner)
+        return Response(status_code=204)
+
+    @app.get('/api/onboarding/summary', tags=['Onboarding'])
+    def onboarding_summary(request: Request):
+        current(request)
+        return onboarding_metrics.summary()
 
     @app.put('/api/profile', tags=['Identity'])  # 註冊此 HTTP 路由、例外處理器或中介層
     def profile(request: Request, data: schemas.Profile):  # 保存個人介紹與時區
@@ -363,8 +381,7 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
 
     @app.post('/api/auth/logout', status_code=204, tags=['Identity'])  # 註冊此 HTTP 路由、例外處理器或中介層
     def logout(request: Request):  # 撤銷目前工作階段
-        current(request, True)  # 驗證目前工作階段，寫入時同時檢查 CSRF
-        service.logout(request.cookies['lw_session'])  # 撤銷目前工作階段
+        service.logout(request.cookies.get('lw_session'), request.headers.get('X-CSRF-Token'))
         response = Response(status_code=204)  # 保存「response」供後續驗證或回傳使用
         response.delete_cookie('lw_session', path='/', secure=policy.secure_cookies, httponly=True, samesite='strict')  # 執行此模組的共用工具操作
         return response  # 回傳撤銷目前工作階段的結果
@@ -618,12 +635,35 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
     def create_note(request: Request, data: schemas.NoteCreate):  # 保存私人準備、模擬或訊息草稿，不改正式成果
         return service.create_note(current(request, True)['id'], data)  # 回傳保存私人準備、模擬或訊息草稿，不改正式成果的結果
 
+    @app.patch('/api/notes/{note_id}', tags=['Creative notes'])
+    def edit_note(note_id: str, request: Request, data: schemas.NoteEdit):
+        return service.edit_note(current(request, True)['id'], note_id, data)
+
+    @app.delete('/api/notes/{note_id}', status_code=204, response_class=Response, tags=['Creative notes'])
+    def delete_note(note_id: str, request: Request):
+        service.delete_note(current(request, True)['id'], note_id)
+        return Response(status_code=204)
+
     @app.patch('/api/tasks/{task_id}', tags=['Experiences'])  # 註冊此 HTTP 路由、例外處理器或中介層
     def task(task_id: str, request: Request, data: schemas.TaskEdit):  # 更新待辦勾選狀態
         return service.edit_task(current(request, True)['id'], task_id, data)  # 回傳更新待辦勾選狀態的結果
 
     static = Path(__file__).parent / 'static'  # 準備實際 App 靜態資源目錄
     app.mount('/static', StaticFiles(directory=static), name='static')  # 執行此模組的共用工具操作
+
+
+    @app.api_route('/intro', methods=['GET','HEAD'], include_in_schema=False)
+    @app.api_route('/intro/', methods=['GET','HEAD'], include_in_schema=False)
+    def intro_entry():
+        # 共用正式 App 外殼，介紹本身不觸發帳號建立或資料寫入。
+        return FileResponse(static / 'index.html', headers={'Cache-Control': 'no-store'})
+
+    @app.api_route('/intro/v05', methods=['GET','HEAD'], include_in_schema=False)
+    @app.api_route('/intro/v05/', methods=['GET','HEAD'], include_in_schema=False)
+    def preserved_intro():
+        # 保留原 v05 動畫介紹；音效改走正式柔和 m4a，且不呼叫 API。
+        csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        return FileResponse(static / 'intro' / 'index.html', headers={'Cache-Control':'no-store','Content-Security-Policy':csp})
 
     @app.get('/', include_in_schema=False)  # 註冊此 HTTP 路由、例外處理器或中介層
     def index():  # 提供 App 的 HTML 外殼

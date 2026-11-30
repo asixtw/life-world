@@ -63,13 +63,13 @@
 | 方法 | 路徑 | 用途 |
 |---|---|---|
 | GET | `/health` | 狀態及本機模式 |
-| POST | `/auth/guest` | 開始／恢復目前 guest session |
+| POST | `/auth/guest` | 開始／恢復目前 guest session。選填 query `timezone` 僅用於新訪客，缺值或無效時使用 `Asia/Taipei` |
 | GET | `/auth/me` | owner、身份、Bio、Lumi 狀態與 CSRF |
-| PUT | `/profile` | 保存稱呼、Bio、IANA 時區 |
+| PUT | `/profile` | 保存稱呼、可為空字串的 Bio、IANA 時區 |
 | POST | `/auth/claim` | guest 以本機帳號密碼升級，不改 owner |
 | POST | `/auth/login` | 本機帳號登入；訪客衝突需顯式處理 |
 | POST | `/auth/logout` | 撤銷 session |
-| GET | `/state` | 同一資料庫快照的世界資料 |
+| GET | `/state` | 世界資料。`today_done_action_ids` 依帳號時區列出今日已採計的習慣；`experiences[].contributions` 列出每筆經歷已採計的十進位數量；`streak.repairable_streaks` 列出各漏記日補回後的連續天數 |
 | POST | `/goals` | 確認建立目標、三行動與首次 Lumi |
 | GET | `/goals/{id}` | 目標、Decimal 累計及佐證清單 |
 | GET | `/goals/{id}/calendar` | 依目標固定時區與實際日期查詢安排，參數見 v0.4 契約 |
@@ -80,10 +80,14 @@
 | POST | `/drafts/{id}/confirm` | 人工確認，一次提交經歷／貢獻／任務／積分 |
 | POST | `/people` | 建立人物，需 registered |
 | PATCH | `/tasks/{id}` | 勾選待辦，不增加貢獻或積分 |
-| POST | `/goals/{id}/evidence` | multipart 圖片上傳，欄位 `file` |
+| POST | `/goals/{id}/evidence` | multipart 欄位 `file`，接受 PNG／JPEG，成功回 201 及佐證資料 |
 | GET | `/evidence/{id}` | 通過 owner 驗證的圖片內容 |
 | POST | `/goals/{id}/complete` | 引用證據並明確手動確認成果 |
-| POST | `/notes` | 保存私人準備／演練／訊息筆記 |
+| POST | `/notes` | 保存私人筆記，最簡輸入 `{ "content": "正文" }` |
+| PATCH | `/notes/{note_id}` | 更新正文與選填標題，成功回 200 及更新後的筆記 |
+| DELETE | `/notes/{note_id}` | 同一交易刪除私人筆記及其來源關聯，成功回 204 |
+
+目標佐證上限沿用 `DemoPolicy.max_upload_bytes`（預設 5 MiB），multipart 請求額外容許 64 KiB 包裝開銷，並限制已知長度及串流總量。Public Alpha 的佐證與辨識採用各自的 multipart 上限。瀏覽器傳送長邊最多 1,600 px、最多 500 KiB 的 JPEG。經歷辨識沿用 `/api/media/capabilities` 的服務上限。
 
 ## 認證
 
@@ -111,7 +115,7 @@ Cookie `lw_session` 為 HttpOnly。先呼叫 guest 或 login，再以回傳 `csr
 - 401：無／失效 session、登入憑證不符。
 - 403：CSRF／Origin 拒絕、訪客人物操作需升級。
 - 404：資料不存在或不屬目前 owner，不洩漏他人資料。
-- 409：先完成 Bio／首目標、revision／idempotency 衝突、已確認、訪客世界衝突、未決政策。
+- 409：既有帳號的首次設定需完成 Bio、首目標尚未建立、revision／idempotency 衝突、已確認、訪客世界衝突、未決政策。
 - 413：圖片大小超過 policy。
 - 415：媒體格式不符或損毀。
 - 422：欄位、日期、小數、行動歸屬、佐證／人工確認條件不符。
@@ -138,7 +142,9 @@ Cookie `lw_session` 為 HttpOnly。先呼叫 guest 或 login，再以回傳 `csr
 
 經歷 Confirm 增加 interaction_type（預設 unknown）、interaction_event_id（關聯同一次互動）、person_updates（只有 selected=true 才更新的四維度候選）。人物資訊、互動、經歷與積分共用交易及 owner 驗證；舊請求的預設欄位不改動原去重指紋。
 
-私人筆記增加 source_experience_ids；來源由後端檢查。筆記、模擬與訊息草稿不呼叫真實經歷確認與記帳。
+`POST /api/notes` 的 `content` 為 1–20000 字的非空白正文，可選填 `person_id`。省略 `kind` 時沿用既有 `preparation` 分類，省略 `title` 時保存為空字串。舊呼叫仍可提供 `kind`、`title` 和 `source_experience_ids`，後端驗證人物與來源權限。`GET /api/state` 的 `notes` 包含目前帳號的全部私人筆記，人物總覽中的 `notes` 只列該人物。正式人物設定仍以既有回執識別。保存筆記不呼叫經歷確認或記帳。
+
+`PATCH /api/notes/{note_id}` 必須提供去除首尾空白後為 1–20,000 字元的 `content`。可提供最多 160 字元的 `title`，省略則保留原值，空字串則清除標題。Public Alpha 的筆記新增與編輯 JSON 請求上限為 256 KiB，容納多位元組字元及 JSON 跳脫。`PATCH` 與 `DELETE` 都需要有效 session 和 CSRF，其他帳號、找不到的筆記及有正式人物設定回執的版本一律回相同的 404。刪除筆記只移除其來源關聯，保留來源經歷。
 
 ## Goal Dashboard（2026-11-03）
 
@@ -149,6 +155,8 @@ Goal Detail v0.2：`habits`新增 `scheduledDayCount`（舊日期未知為null�
 HabitScheduleDisclosure v0.3沿用calendar端點，每次明確請求當月與目標期間的交集；`planned_quantities[actionId]` 是單日期望量，不是完成量。前端新增日期與必填時間欄位，但寫入仍只提交既有`occurred_at`，不新增公開API欄位。[驗收](HABIT_SCHEDULE_ACCEPTANCE.md)。
 
 ## 公開核心候選｜2026-11-08（未部署）
+
+2026-11-30 PR #30 預設暫停真人第一人稱模擬。`POST /api/people/{person_id}/simulation` 對已通過輸入與權限檢查的請求，在讀取人物來源、預留費用及呼叫模型前回傳 `503`，錯誤代碼為 `person_simulation_disabled`。只有後端旗標 `LIFEWORLD_PERSON_SIMULATION_ENABLED=true` 才會進入以下既有流程。通用 AI 設定與真人模擬旗標各自獨立。
 
 `POST /api/people/{person_id}/simulation` 仍需registered Owner、Session／CSRF及明確`consent:true`；`fact_ids`為1–10項本人已確認且仍有來源的資訊，`message`1–2000字。新增選填`history`最多6段，每段`{speaker:"user"|"simulation",text:1–1000字}`，不接受system角色。所有歷史皆未查證的模擬內容，不是事實來源；完整請求仍受AI輸入byte上限。
 
@@ -161,3 +169,10 @@ HabitScheduleDisclosure v0.3沿用calendar端點，每次明確請求當月與�
 `upgrade`保留來源Owner；`login`只登入既有Google映射，未知映射404 `google_world_not_found`，不建立新世界。Guest切換不同Owner需明確`discard_guest=true`，成功提交後才啟動既有14天待清除；同Owner不建立待清除紀錄。
 
 新增 `POST /api/auth/external/status`，輸入`{challenge_id}`，同源／當前Session／CSRF驗證。已提交時回`{status:"committed",mode,source_owner_id,owner_id,guest_abandoned}`；未提交回`{status:"not_committed",owner_id,expired}`。只核對既有收據與owner交易鎖，不重送交換或新增清除。不同Session／Owner無權查詢。完整邊界及驗收見[修復包](auth/google-world-transition-2026-11-10/README.md)。
+
+## 上手埋點
+
+- `POST /api/onboarding/events` 回傳 `204`。接收 UUID 格式的 `session_id` 及 `event`（`landing`、`start`、`first_confirmed`）。僅 `first_confirmed` 需要非負整數 `elapsed_ms`。`landing` 可在訪客建立前送出，後兩步使用同來源 Cookie 與 CSRF。每個瀏覽器工作階段的各事件只保存第一次。
+- `GET /api/onboarding/summary` 需有有效工作階段。回傳 `landing`、`start`、`first_confirmed` 計數、`median_elapsed_ms` 和 `completion_rate`。完成率以所有收到的落地事件為分母，包含落地後離開者。缺乏樣本的數值為 `null`。
+- 事件儲存在服務的 `data_dir/onboarding-metrics/`。標準輸出保留事件、時間和可用的耗時。本機摘要只涵蓋同一資料目錄接收的事件。留存與清除政策待定。
+- 目標 Dashboard 新增 `weeklyTasks`（`confirmed`、`scheduled`）。以目標時區週一至週日的實際排程為準，每個週排程習慣的同一安排日最多計一次已採計的確認。沒有週排程習慣時回傳 `null`。

@@ -1,12 +1,10 @@
 """Gate A 實際UI/PG證據；僅合成資料，錄影不冒充UX核准或真外部AI。"""
-from test_journey import supplement_source
-from test_journey import set_occurred
 import json
 import subprocess
 from pathlib import Path
 import pytest
 from playwright.sync_api import sync_playwright, expect
-from test_journey import BASE
+from test_journey import BASE, server_time, set_occurred, supplement_source
 from test_integration_person_details import seed
 
 import os
@@ -15,7 +13,7 @@ ART=Path(os.environ.get('LIFEWORLD_UX_ARTIFACT_DIR',str(Path(__file__).resolve()
 
 def shot(page,width,name):
     """保留完整頁面；先等短暫提示消失，避免截圖遮住主要操作。"""
-    expect(page.locator('#toast')).not_to_have_class('visible')
+    expect(page.locator('#toast')).not_to_have_class('visible', timeout=15000)
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.screenshot(path=str(ART/f'{width}-{name}.png'),full_page=not name.startswith('preview'))
 
@@ -52,7 +50,7 @@ def test_gate_a_full_flow_video_and_readback(width):
             before=page.request.get(BASE+'/api/state').json();goal=before['goals'][0];action=goal['actions'][0]
             raw='今天與人物小安閱讀並交流，也提到小明。人物小安告訴我喜歡登山、清淡飲食、擅長設計、習慣先聆聽。'
             page.goto(BASE+'/#record');page.reload()
-            page.locator('#raw-text').fill(raw);set_occurred(page,'2026-10-27T12:00')
+            page.locator('#raw-text').fill(raw);set_occurred(page,server_time(page))
             time=page.locator('[data-moment-time]')
             if time.count() and time.get_attribute('open') is not None:time.locator('summary').first.click()
             shot(page,width,'step1')
@@ -78,7 +76,11 @@ def test_gate_a_full_flow_video_and_readback(width):
             page.locator('#summary').fill('閱讀交流，整理人物小安親口告知的資訊；小明僅為原文提及。')
             shot(page,width,'step4-before-review')
             draft_id=page.evaluate('state.draft.id')
-            page.get_by_role('button',name='保存核對草稿並離開',exact=True).click()
+            with page.expect_response(lambda response: response.url.endswith('/api/drafts/' + draft_id)
+                                      and response.request.method == 'PUT') as save:
+                page.get_by_role('button',name='保存核對草稿並離開',exact=True).click()
+            assert save.value.ok
+            expect(page.get_by_role('heading', name='收藏每一段真實。')).to_be_visible()
             page.goto(BASE+'/#review/'+draft_id);page.reload();expect(page.locator('#review-form')).to_be_visible()
             saved=page.request.get(BASE+'/api/drafts/'+draft_id).json()['review']
             assert len(saved['person_candidates'])==4 and len(saved['birthday_candidates'])==1 and len(saved['employment_candidates'])==2
@@ -111,6 +113,7 @@ def test_gate_a_full_flow_video_and_readback(width):
             response=received.value;assert response.status==201,response.text()
             repeated=page.request.post(response.url,headers=headers,data=response.request.post_data_json)
             assert repeated.status==201 and repeated.json()==response.json()
+            page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
             expect(page.locator('#review-form')).to_have_count(0)
             after=page.request.get(BASE+'/api/state').json();new=next(x for x in after['people'] if x['name']=='小明')
             assert len(after['people'])==2 and len(after['experiences'])==len(after['rewards']['events'])==1

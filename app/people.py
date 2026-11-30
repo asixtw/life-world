@@ -1,4 +1,5 @@
 """Person 360: shared views, explicit facts, provenance and real interactions."""  # 說明此模組的責任與實作邊界
+from collections import defaultdict
 from datetime import datetime  # 處理 UTC、發生時間與期限
 from uuid import uuid4  # 產生不依賴名稱的唯一識別碼
 import json  # 序列化資料與還原資料庫中的清單
@@ -46,15 +47,51 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
         return dict(row)  # 回傳以互動事件計數，只有實體見面計入見面次數的結果
 
     def _person(self, c, owner, person_id):  # 組合多角色、標籤、統計與目標關聯
-        p = dict(self._owned(c, 'people', person_id, owner))  # 準備目前人物的完整基本資料
+        p = dict(self._owned(c, 'people', person_id, owner))
+        stats = self._person_stats(c, owner, person_id)
+        goals = self._person_goals(c, owner, person_id)
+        return self._person_response(p, stats, goals)
+
+    @staticmethod
+    def _person_response(p, stats, goals):
         p['roles'], p['tags'], p['followed'] = json.loads(p['roles']), json.loads(p['tags']), bool(p['followed'])  # 保存「(p['roles'], p['tags'], p['followed'])」供後續驗證或回傳使用
-        p['stats'] = self._person_stats(c, owner, person_id)  # 以互動事件計數，只有實體見面計入見面次數
+        p['stats'] = stats
         p['interaction_count'] = p['stats']['interactions']  # 保存「p['interaction_count']」供後續驗證或回傳使用
         p['last_interaction_at'] = p['stats']['last_interaction_at']  # 保存「p['last_interaction_at']」供後續驗證或回傳使用
-        goals = self._person_goals(c, owner, person_id)  # 準備人物相關或帳號所屬的目標清單
         p['has_active_goal'] = any(g['status'] in {'active', 'awaiting_review', 'needs_setup'} for g in goals)  # 未結束挑戰維持透明優先度。
         p['goal_titles'] = [g['title'] for g in goals]  # 保存「p['goal_titles']」供後續驗證或回傳使用
         return p  # 回傳組合多角色、標籤、統計與目標關聯的結果
+
+    _STATE_PEOPLE = '''SELECT p.*, COALESCE(s.interactions,0) AS stat_interactions,
+            COALESCE(s.meetings,0) AS stat_meetings, s.last_interaction_at AS stat_last
+        FROM people p LEFT JOIN (
+            SELECT ip.person_id,COUNT(*) AS interactions,
+                SUM(CASE WHEN e.kind='in_person' THEN 1 ELSE 0 END) AS meetings,
+                MAX(e.occurred_at) AS last_interaction_at
+            FROM interaction_events e JOIN interaction_people ip ON ip.event_id=e.id
+            WHERE e.owner_id=? GROUP BY ip.person_id
+        ) s ON s.person_id=p.id WHERE p.owner_id=? ORDER BY p.created_at,p.id'''
+    _STATE_PERSON_GOALS = '''SELECT l.person_id,l.goal_id FROM person_goals l
+        JOIN people p ON p.id=l.person_id WHERE p.owner_id=?
+        UNION SELECT person_id,goal_id FROM experiences WHERE owner_id=?
+            AND person_id IS NOT NULL AND goal_id IS NOT NULL'''
+
+    def _state_people(self, people, links, goals):
+        """批次組裝世界人物摘要，依世界目標順序呈現且只採計已保存互動。"""
+        goal_order = {goal['id']: index for index, goal in enumerate(goals)}
+        by_person = defaultdict(list)
+        for link in links:
+            index = goal_order.get(link['goal_id'])
+            if index is not None:
+                by_person[link['person_id']].append(index)
+        result = []
+        for row in people:
+            person = dict(row)
+            stats = {'interactions': person.pop('stat_interactions'), 'meetings': person.pop('stat_meetings'),
+                     'last_interaction_at': person.pop('stat_last')}
+            relevant = [goals[index] for index in sorted(by_person[person['id']])]
+            result.append(self._person_response(person, stats, relevant))
+        return result
 
     def people_list(self, owner, q='', category='', followed_only=False, sort='priority', limit=50, offset=0):  # 共用人物查詢，依透明分層規則穩定排序
         with self.db.connect() as c:  # 在同一讀取交易取得一致資料
@@ -440,12 +477,17 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
             self._remember(c, owner, op, data.request_id, fingerprint, result)
             return result
 
+    @staticmethod
+    def _note_with_sources(c, note):
+        sources = c.execute('SELECT experience_id FROM note_sources WHERE note_id=?', (note['id'],))
+        return dict(note, source_experience_ids=[source[0] for source in sources])
+
     def _notes(self, c, owner, person_id=None):  # 列出私人筆記及其引用來源
         rows = c.execute('SELECT * FROM notes WHERE owner_id=?' + (' AND person_id=?' if person_id else '') + ' ORDER BY created_at DESC,id',
                          (owner, person_id) if person_id else (owner,)).fetchall()  # 執行目前交易中的參數化查詢
         receipts = profile_receipts(c, owner)
         rows = [r for r in rows if not is_profile_note(r, receipts)]  # 只排除有正式回執的人物設定；同格式的私人筆記照常顯示
-        return [dict(r, source_experience_ids=[s[0] for s in c.execute('SELECT experience_id FROM note_sources WHERE note_id=?', (r['id'],))]) for r in rows]  # 查詢私人筆記引用來源；值以參數傳入
+        return [self._note_with_sources(c, row) for row in rows]
 
     def person_overview(self, owner, person_id):  # 組合人物三分頁需要的事實、來源與互動資料
         with self.db.connect() as c:  # 在同一讀取交易取得一致資料

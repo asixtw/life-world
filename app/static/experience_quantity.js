@@ -22,18 +22,24 @@ window.QuantityUI=(()=>{
     const result=original+(direction<0?-delta:delta);return result<0n?'0':result>max?null:decimal(result);
   }
   function stepFor(value,unit){const p=profile(unit),v=scaled(value);return value===''||v!==null&&v%scaled(p.step)===0n?p.step:'any';}
-  function fields(goal,values,esc){
+  function fields(goal,values,esc,{compact=false}={}){
     if(!goal)return '<p class="small muted">本次不關聯目標，仍可保存真實經歷與積分。</p>';
-    return `<fieldset><legend>由你確認本次貢獻</legend><p class="small muted">空白或 0 不累計；部分完成仍會保留，不會自動取整數。</p>${goal.actions.map(a=>{
+    const entries=goal.actions.map(a=>{
       const p=profile(a.unit),value=format(values.find(v=>v.action_id===a.id)?.quantity||'');
-      return `<div class="field quantity-field"><label for="quantity-${esc(a.id)}">${esc(a.title)}（${esc(a.unit)}）</label><div class="quantity-entry"><button type="button" class="secondary" data-quantity-down="${esc(a.id)}" aria-label="減少${esc(a.title)} ${p.step} ${esc(a.unit)}">−</button><input id="quantity-${esc(a.id)}" name="quantity-${esc(a.id)}" type="number" inputmode="decimal" min="0" max="1000000000000" step="${stepFor(value,a.unit)}" data-quantity-input data-quantity-unit="${esc(a.unit)}" value="${esc(value)}" placeholder="${p.step==='1'?'例如：1':'例如：0.5'}"><button type="button" class="secondary" data-quantity-up="${esc(a.id)}" aria-label="增加${esc(a.title)} ${p.step} ${esc(a.unit)}">＋</button></div><small>${esc(p.hint)}</small><p class="small muted" data-quantity-status role="status"></p></div>`;
-    }).join('')}</fieldset>`;
+      return `<div class="field quantity-field"><label for="quantity-${esc(a.id)}">${compact?'數量':esc(a.title)+'（'+esc(a.unit)+'）'}</label><div class="quantity-entry"><button type="button" class="secondary" data-quantity-down="${esc(a.id)}" aria-label="減少${esc(a.title)} ${p.step} ${esc(a.unit)}">−</button><input id="quantity-${esc(a.id)}" name="quantity-${esc(a.id)}" type="number" inputmode="decimal" min="0" max="1000000000000" step="${stepFor(value,a.unit)}" data-quantity-input data-quantity-unit="${esc(a.unit)}" value="${esc(value)}"${compact?' data-quantity-compact':` placeholder="${p.step==='1'?'例如：1':'例如：0.5'}"`}><button type="button" class="secondary" data-quantity-up="${esc(a.id)}" aria-label="增加${esc(a.title)} ${p.step} ${esc(a.unit)}">＋</button></div>${compact?'':`<small>${esc(p.hint)}</small>`}<p class="small muted" data-quantity-status role="status"></p></div>`;
+    }).join('');
+    return compact?entries:`<fieldset><legend>由你確認本次貢獻</legend><p class="small muted">空白或 0 不累計；部分完成仍會保留，不會自動取整數。</p>${entries}</fieldset>`;
   }
   function sync(root=document){
     for(const input of root.querySelectorAll('[data-quantity-input]')){
       input.step=stepFor(input.value,input.dataset.quantityUnit);
       // 不截斷/改寫使用者文字；超出六位小數交由既有契約拒絕。
       const status=input.closest('.quantity-field').querySelector('[data-quantity-status]');
+      if(input.dataset.quantityCompact!==undefined){
+        // 快速確認在送出時顯示驗證錯誤，此處只同步小數步進。
+        status.textContent='';
+        continue;
+      }
       const error=input.validity.badInput?'請輸入完整的活動數量。':window.ExperienceValidation?.quantity(input.value);
       status.textContent=error||(input.value&&input.step==='any'?'已保留部分完成數量：'+format(input.value)+' '+input.dataset.quantityUnit:'');
     }

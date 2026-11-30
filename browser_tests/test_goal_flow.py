@@ -2,12 +2,17 @@
 from pathlib import Path  # 保存虛構資料截圖。
 import pytest  # 參數化手機及桌面。
 from playwright.sync_api import expect  # 等待實際畫面結果。
+from test_journey import server_day
 from test_journey import BASE, page  # 使用隔離 Chromium 視窗。
 
 
 def begin(page):  # 首次引導到目標命名。
     page.goto(BASE)  # 使用隔離服務。
-    page.get_by_role('button', name='不用註冊，先開始').click()  # 建立訪客。
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
+    page.get_by_role('button', name='開始我的目標').click()  # 建立訪客。
+    expect(page.locator('#start-form')).to_be_visible()
+    page.evaluate("location.hash = 'profile'")
     page.locator('#profile-name').fill('習慣體驗者')  # 使用虛構名稱。
     page.locator('#bio').fill('一次專注一個目標')  # 完成必要自介。
     page.get_by_role('button', name='接著，建立第一個目標').click()  # 開始逐步設定。
@@ -19,7 +24,7 @@ def fill_wizard(page, title='我的習慣挑戰'):  # 完整使用者操作，�
     page.get_by_role('button', name='下一步').click()  # 進入成果與期限。
     page.locator('#outcome').fill('完成作品並留下照片')  # 設定達成的樣子。
     assert page.locator('#goal-deadline').input_value() == ''  # 不預填一個月。
-    page.locator('#goal-deadline').fill('2026-11-30')  # 明確選期限。
+    page.locator('#goal-deadline').fill(server_day(page, 30))  # 明確選期限。
     page.get_by_role('button', name='下一步').click()  # 設定第一個習慣。
     for i, name in enumerate(['閱讀', '整理', '分享']):  # 三個習慣逐一確認。
         page.locator('#action-title-' + str(i)).fill(name)  # 使用具體習慣名稱。
@@ -47,7 +52,7 @@ def test_wizard_single_goal_end_and_history(page, viewport):  # 從建立走到�
     page.get_by_role('button', name='確認設定，建立目標蛋').click()  # 明確開始挑戰。
     for _ in range(3):  # 每次動畫結束後才可進入下一階段。
         page.locator('[data-birth-egg]').click()
-    page.get_by_role('link', name='進入我的世界').click()  # Lumi 首次出現後進世界。
+    page.get_by_role('button', name='走進我的世界').click()  # Lumi 首次出現後進世界。
     page.locator('#nav').get_by_role('link', name='目標', exact=True).click()  # 查看目前挑戰。
     expect(page.get_by_role('heading', name='目前挑戰')).to_be_visible()  # 聚焦唯一目標。
     expect(page.get_by_role('link', name='新的目標')).to_have_count(0)  # 不能新增第二個。
@@ -75,7 +80,7 @@ def test_wizard_survives_refresh_and_cancel(page):  # 建立草稿不因返回�
     expect(page.locator('#goal-title')).to_have_value('保留我的設定')  # 即時保存有效。
     page.get_by_role('button', name='下一步').click()  # 進入期限。
     page.locator('#outcome').fill('一份保留的成果描述')  # 填寫成果。
-    page.locator('#goal-deadline').fill('2026-11-30')  # 填寫期限。
+    page.locator('#goal-deadline').fill(server_day(page, 30))  # 填寫期限。
     page.get_by_role('button', name='下一步').click()  # 進入習慣。
     page.locator('#action-title-0').fill('閱讀')  # 寫入第一個習慣。
     page.get_by_role('button', name='每天', exact=True).click()  # 建立排程。
@@ -106,7 +111,7 @@ def test_create_failure_keeps_summary_and_retries_once(page):  # 網路失敗不
     page.get_by_role('button', name='確認設定，建立目標蛋').click()  # 重試建立。
     for _ in range(3):  # 每次動畫結束後才可進入下一階段。
         page.locator('[data-birth-egg]').click()
-    page.get_by_role('link', name='進入我的世界').click()  # 只有成功才出現 Lumi。
+    page.get_by_role('button', name='走進我的世界').click()  # 只有成功才出現 Lumi。
     goals = page.request.get(BASE + '/api/state').json()['goals']  # 核對真正伺服器狀態。
     assert len(goals) == 1 and goals[0]['title'] == '可以重試的挑戰'  # 恰好一個正式挑戰。
 

@@ -3,7 +3,7 @@ from pathlib import Path  # 讓交會截圖與舊驗收圖片分開
 from uuid import uuid4  # 產生隔離測試帳號與提交 ID
 import pytest  # 參數化不同裝置尺寸
 from playwright.sync_api import expect  # 對真實 Chromium 畫面斷言
-from test_journey import BASE, page, onboarding  # 沿用已驗證的首次旅程及隔離視窗
+from test_journey import BASE, fill_followups, onboarding, page, server_day  # 沿用已驗證的首次旅程及隔離視窗
 
 
 def seed_stories(page):  # 建立真實 API 的虛構故事路徑
@@ -17,12 +17,12 @@ def seed_stories(page):  # 建立真實 API 的虛構故事路徑
     for i, (title, raw, ids, mention) in enumerate([('那天的午餐', '今天與小安吃飯，小安提到怡君。', [0, 3], True), ('河邊的攝影散步', '和怡君一起在河邊拍照。', [1], False), ('下次一起看海', '小安和阿哲一起去看海。', [0, 3], False)]):  # 多個故事可由人物自然延伸
         story = {'title': title, 'participants': [{'person_id': people[j]['id'], 'interacted': True} for j in ids], 'mentions': []}  # 明確核對參與與互動
         if mention: story['mentions'] = [{'name': '怡君', 'start': raw.index('怡君'), 'end': raw.index('怡君') + 2}]  # 未配對同名提及
-        d = page.request.post(BASE + '/api/experiences/drafts', headers=headers, data={'raw_text': raw, 'occurred_at': f'2026-01-0{i + 1}T12:00:00+08:00', 'story': story}).json()  # 保存候選草稿
+        d = page.request.post(BASE + '/api/experiences/drafts', headers=headers, data={'raw_text': raw, 'occurred_at': server_day(page, i - 3) + 'T12:00:00+08:00', 'story': story}).json()  # 保存候選草稿
         response = page.request.post(BASE + '/api/drafts/' + d['id'] + '/confirm', headers=headers, data={'request_id': str(uuid4()), 'expected_revision': d['revision'], 'summary': raw, 'story': story, 'story_reviewed': True, 'interaction_type': 'in_person'})  # 由人工確認交易建立正式來源
         assert response.ok, response.text()  # 必須真的保存成功
         receipts.append(response.json())  # 保留原文與事件 ID
     page.reload()  # 排除初始化舊狀態
-    expect(page.get_by_role('heading', name='測試小光，歡迎回來。')).to_be_visible()  # 等待世界載入
+    expect(page.locator('.today-habits')).to_be_visible()  # 等待世界載入
     return people, receipts  # 提供旅程目標
 
 
@@ -38,7 +38,7 @@ def test_connections_source_matching_persistence_and_return(page, width):  # 正
     errors = []; page.on('pageerror', lambda e: errors.append(str(e)))  # 監測前端執行錯誤
     people, receipts = seed_stories(page)  # 建立可延伸故事
     page.set_viewport_size({'width': width, 'height': 844 if width == 390 else 1050})  # 檢查原型規格尺寸
-    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()  # 從四主導覽進入交會
+    page.evaluate("location.hash = 'people'")  # 從既有路由進入交會
     expect(page.locator('#connections-explorer')).to_be_visible()  # 星圖已由交會取代
     expect(page.get_by_role('tab', name='星圖', exact=True)).to_have_count(0)  # 不再並列舊星圖
     page.goto(BASE + '/#people?story=' + receipts[0]['experience_id'] + '&focus=' + people[0]['id'])  # 從指定真實故事繼續探索
@@ -77,25 +77,30 @@ def test_connections_source_matching_persistence_and_return(page, width):  # 正
 def test_story_editor_draft_correction_withdrawal_and_restore(page):  # 邊界：透過 UI 確認人物、更正與撤回來源
     people, receipts = seed_stories(page)  # 使用既有人物與真實來源
     page.goto(BASE + '/#record')  # 新經歷沿用既有表單
-    page.locator('#raw-text').fill('🌱今天與小安散步，提到怡君。')  # 包含 emoji 的原文
+    raw = '🌱今天與小安散步，提到怡君。'
+    page.locator('#raw-text').fill(raw)  # 包含 emoji 的原文
     page.get_by_role('button', name='下一步', exact=True).click()
     page.get_by_role('button', name='下一步', exact=True).click()
-    page.locator('#include-story').check()  # 明確選擇整理故事人物
-    page.locator('[name=story_participant][value="' + people[0]['id'] + '"]').check()  # 選參與者
-    page.locator('[name=story_interacted][value="' + people[0]['id'] + '"]').check()  # 分開確認直接互動
+    page.locator('[data-workflow-open]').click()
+    page.locator('[data-workflow-pick="' + people[0]['id'] + '"]').click()
+    page.locator('[data-workflow-role]').select_option('interaction')
+    page.locator('[data-workflow-extra] > summary').click()
     page.locator('#story-title').fill('午後散步')  # 顯示使用者的標題
-    page.get_by_role('button', name='新增提及', exact=True).click()  # 保留尚未配對的原名
+    page.get_by_role('button', name='只記錄原文中的稱呼', exact=True).click()  # 保留尚未配對的原名
     page.locator('[name=mention_name]').fill('怡君')  # 指定原文出現名字
-    page.locator('[name=mention_name]').blur()  # 產生可選原文位置
-    if page.locator('[data-experience-next]').is_visible():
-        page.get_by_role('button', name='下一步', exact=True).click()
-        page.get_by_role('button', name='下一步', exact=True).click()
+    page.locator('[name=mention_start]').select_option(str(raw.index('怡君')))
     page.get_by_role('button', name='檢視並確認 →', exact=True).click()  # 草稿需真的保存
-    expect(page.locator('#story-title')).to_have_value('午後散步')  # 候選資料可回讀
+    page.locator('[data-review-people-editor] > summary').click()
+    expect(page.locator('#story-title')).to_have_value('午後散步')
+    expect(page.locator('[name=story_participant][value="' + people[0]['id'] + '"]')).to_be_checked()
+    expect(page.locator('[name=story_interacted][value="' + people[0]['id'] + '"]')).to_be_checked()
+    expect(page.locator('[name=mention_name]')).to_have_value('怡君')
     page.locator('#story-reviewed').check()  # 角色需明確審閱後才入正式探索
     page.get_by_role('button', name='我已核對，確認保存', exact=True).click()  # 原子保存原文與角色
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_role('heading', name='收藏每一段真實。')).to_be_visible()  # 等待完成後頁面，不能把核對頁同一段原文當成功
-    expect(page.get_by_text('🌱今天與小安散步，提到怡君。', exact=True).first).to_be_visible()  # 完成正式確認
+    expect(page.get_by_text(raw, exact=True).first).to_be_visible()  # 完成正式確認
     world = page.request.get(BASE + '/api/state').json()  # 核對伺服器結果
     x = next(x for x in world['experiences'] if '🌱' in x['raw_text'])  # 定位新資料
     page.goto(BASE + '/#people?story=' + x['id'])  # 正式交會可探索
@@ -112,21 +117,21 @@ def test_review_edits_survive_return_and_slow_source_failure(page):  # 體驗：
     people, receipts = seed_stories(page)  # 建立來源與帳號
     page.goto(BASE + '/#record')  # 新增原文
     page.locator('#raw-text').fill('核對返回測試原文。')  # 保存待確認內容
-    if page.locator('[data-experience-next]').is_visible():
-        page.get_by_role('button', name='下一步', exact=True).click()
-        page.get_by_role('button', name='下一步', exact=True).click()
+    page.locator('[data-experience-next]').click()
+    page.locator('[data-experience-next]').click()
     page.get_by_role('button', name='檢視並確認 →', exact=True).click()  # 進入人工核對
     page.locator('#summary').fill('我改過的摘要')  # 人工修改不能因返回丟失
-    page.locator('#followups').fill('我留下的下一步')  # 任務也應保存暫存
+    fill_followups(page, '我留下的下一步')
     page.get_by_role('button', name='返回修改原始草稿', exact=True).click()  # 允許回頭檢查原始文字
     expect(page.locator('#raw-text')).to_have_value('核對返回測試原文。')  # 原文仍在
-    if page.locator('[data-experience-next]').is_visible():
-        page.get_by_role('button', name='下一步', exact=True).click()
-        page.get_by_role('button', name='下一步', exact=True).click()
+    page.locator('[data-experience-next]').click()
+    page.locator('[data-experience-next]').click()
     page.get_by_role('button', name='檢視並確認 →', exact=True).click()  # 回到核對
     expect(page.locator('#summary')).to_have_value('我改過的摘要')  # 不允許重設成人工修改前內容
+    page.locator('[data-review-tasks] > summary').click()
     expect(page.locator('#followups')).to_have_value('我留下的下一步')  # 下一步不應被清空
-    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()  # 測試未保存導覽保護
+    page.locator('#summary').fill('離開前新增的未保存修改')
+    page.evaluate("location.hash = 'people'")  # 測試未保存導覽保護
     page.get_by_role('button', name='捨棄未保存修改並離開', exact=True).click()  # 明確離開核對頁
     expect(page.locator('#connections-explorer')).to_be_visible()  # 回到交會起點
     page.route('**/api/connections/stories/*', lambda route: route.abort())  # 模擬來源網路失敗
@@ -142,7 +147,7 @@ def test_slow_navigation_has_feedback_and_recovers(page):  # 體驗：網路等�
     seed_stories(page)  # 建立可查詢故事
     held = []  # 暫時保留請求以模擬等待
     page.route('**/api/connections?*', lambda route: held.append(route))  # 不阻塞瀏覽器主執行緒
-    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()  # 開始較慢的切頁
+    page.evaluate("location.hash = 'people'")  # 開始較慢的切頁
     expect(page.locator('#app-loading')).to_be_visible()  # 明確顯示正在載入，不能只鎖住欄位
     assert page.locator('#app').get_attribute('aria-busy') == 'true'  # 輔助工具也知道等待狀態
     for route in held: route.continue_()  # 恢復請求，驗證可完成而非永久卡住
@@ -175,7 +180,7 @@ def test_source_edit_close_requires_discard_and_preserves_rewards(page):  # 體�
 def test_failed_story_list_recovers_and_empty_focus_has_exit(page):  # 異常：清單斷線及無故事人物都有退路
     people, _ = seed_stories(page)  # 使用原有虛構人物
     page.route('**/api/connections?*', lambda route: route.abort())  # 模擬清單載入失敗
-    page.locator('#nav').get_by_role('link', name='關係', exact=True).click()  # 使用正常導覽
+    page.evaluate("location.hash = 'people'")  # 使用正常導覽
     expect(page.get_by_role('button', name='重新載入交會', exact=True)).to_be_visible()  # 不停在無回饋舊畫面
     page.unroute('**/api/connections?*')  # 恢復網路
     page.get_by_role('button', name='重新載入交會', exact=True).click()  # 可重試相同條件

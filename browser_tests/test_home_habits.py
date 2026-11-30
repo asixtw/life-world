@@ -11,20 +11,24 @@ def test_home_rows_and_context(page,width,tmp_path):
     page.goto(BASE+'/#world')
     rows=page.locator('.home-habit-row')
     expect(rows).to_have_count(3)
-    expect(rows.first).to_contain_text('已確認 1.25 / 1 次')
-    expect(rows.first).to_contain_text('今天有安排')
+    expect(rows.first).to_contain_text('1.25/1')
+    expect(rows.first).to_contain_text('✓ 已完成')
     expect(page.get_by_text('累積積分 · 開發規則',exact=True)).to_have_count(0)
-    expect(page.get_by_label('繼續整理作品',exact=True)).to_be_visible()
+    task = page.get_by_label('繼續整理作品', exact=True)
+    expect(task).to_have_count(1)
+    assert task.bounding_box()['y'] > rows.last.bounding_box()['y']
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.screenshot(path=str(tmp_path/f'home-{width}.png'),full_page=True)
-    page.get_by_role('link',name='記錄新經歷',exact=True).click()
+    page.get_by_role('link',name='記錄其他進度',exact=True).click()
     expect(page.locator('#goal-id')).to_have_value(goal['id'])
     page.goto(BASE+'/#world')
-    rows.first.click()
+    page.locator('.today-goal summary').click()
+    page.get_by_role('link', name='查看目標', exact=True).click()
     expect(page.get_by_role('region',name='目標儀表板')).to_be_visible()
 
 def test_home_error_keeps_lumi_and_retry(page):
     seed(page,False)
+    page.goto('about:blank')  # 由新文件驗證啟動讀取失敗。
     page.route('**/api/state',lambda r:r.abort())
     page.goto(BASE+'/#world')
     expect(page.get_by_text('暫時無法讀取最新資料，請重試。')).to_be_visible()
@@ -61,6 +65,8 @@ def test_home_degraded_states_are_read_only(page,variant,label):
     page.route('**/api/state',snapshot)
     page.on('request',lambda r:writes.append(r.url) if '/api/' in r.url and r.method not in ['GET','HEAD'] else None)
     page.goto(BASE+'/#world')
+    if variant in ('awaiting_review', 'needs_setup'):
+        page.locator('.today-goal summary').click()
     expect(page.get_by_text(label,exact=True)).to_be_visible()
     if variant in ['empty','incomplete']:expect(page.locator('.home-habit-row')).to_have_count(0)
     assert writes==[]

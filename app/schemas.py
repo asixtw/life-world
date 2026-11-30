@@ -31,7 +31,7 @@ class Model(BaseModel):  # 拒絕多餘欄位的共用輸入模型
 
 class Profile(Model):  # 個人介紹與時區輸入
     name: str = Field(min_length=1, max_length=80)  # 設定顯示稱呼的型別、預設值與輸入限制
-    bio: str = Field(min_length=1, max_length=2000)  # 設定自我介紹的型別、預設值與輸入限制
+    bio: str = Field(max_length=2000)  # 設定自我介紹的型別、預設值與輸入限制
     timezone: str = 'Asia/Taipei'  # 設定IANA 時區的型別、預設值與輸入限制
 
     @field_validator('timezone')  # 將下方驗證函式綁定到指定輸入欄位
@@ -617,11 +617,16 @@ class Complete(Model):  # 附佐證與人工確認的目標完成輸入
         return values  # 回傳已通過檢查的值
 
 
-class NoteCreate(Model):  # 私人筆記與引用來源輸入
-    person_id: Optional[str] = None  # 設定關聯人物識別碼的型別、預設值與輸入限制
-    kind: Literal['preparation', 'simulation', 'message']  # 設定互動或私人筆記的分類的型別、預設值與輸入限制
-    title: str = Field(min_length=1, max_length=160)  # 設定標題的型別、預設值與輸入限制
-    content: str = Field(min_length=1, max_length=20000)  # 設定私人筆記內容的型別、預設值與輸入限制
+class NoteEdit(Model):
+    """正文必填，未送標題時保留舊值，空字串可清除標題。"""
+    content: str = Field(min_length=1, max_length=20000)
+    title: str = Field(default='', max_length=160)
+
+
+class NoteCreate(NoteEdit):  # 私人筆記與引用來源輸入
+    person_id: Optional[str] = None
+    # 沿用既有分類與非 NULL 標題欄位，讓只送正文的新筆記可直接存入原表。
+    kind: Literal['preparation', 'simulation', 'message'] = 'preparation'
     source_experience_ids: List[str] = Field(default_factory=list, max_length=30)  # 設定引用的已確認經歷識別碼清單的型別、預設值與輸入限制
 
 

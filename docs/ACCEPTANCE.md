@@ -1,5 +1,192 @@
 # TDD 與實際驗收紀錄
 
+## 2026-11-30 PR #30 照片上傳與私人筆記 P0
+
+- 後端紅燈由缺少筆記編輯／刪除路由，以及 Public Alpha 對 64 KiB 以上佐證 multipart 回 `413 alpha_body_too_large` 重現。修正後以真實 API 驗證界限、跨帳號與 CSRF 拒絕、人物設定版本的 404、原來源經歷保留，以及寫入 20,000 個跳脫字元的筆記。
+- 在隔離 Public Alpha SQLite 服務上，Chromium 選入約 5.8 MB、EXIF 方向 6 的合成 JPEG。上傳收到 201，讀回 411,197 bytes 的 900×1,200 JPEG，色塊位置及 EXIF 都證實方向已轉正。另驗證損毀圖片、代理層 HTML 413、上傳期間防止重送，以及重試時保留原檔與感想。
+- 兩張 390×844 Chromium 截圖已寫到 `/tmp/private-notes-p0.png` 與 `/tmp/goal-evidence-uploaded.png`。私人筆記畫面核對副標、三顆靈感、編輯與刪除。佐證畫面核對可回讀的相片及上傳成功狀態。
+- 本輪驗收使用本機隔離資料。實機 iOS／Android 和正式環境為 NOT RUN。依版本庫的 Alpha PostgreSQL 權限快照，若沿用已記錄的權限，發布前需審核 `notes` 的 `UPDATE (content, title)`，以及 `notes`、`note_sources` 的 `DELETE`。本輪僅改程式與測試。
+
+| 測試 | Passed | Failed | Skipped | XFAIL |
+|---|---:|---:|---:|---:|
+| Node 前端 | 79 | 0 | 0 | 0 |
+| 本機後端全套 | 877 | 0 | 104 | 1 |
+| 筆記與上傳護欄專項 | 22 | 0 | 0 | 0 |
+| Chromium 主流程與 BGM | 44 | 0 | 0 | 0 |
+| Chromium 筆記、照片、素材與完整旅程 | 36 | 0 | 0 | 0 |
+| Chromium Public Alpha 佐證補驗 | 1 | 0 | 0 | 0 |
+
+原筆記瀏覽器測試依核准文案更新，並精確選取新增表單的「筆記內容」欄位。圖片測試核對長邊上限與旋轉後比例，容許高密度圖片為達檔案容量再縮小。全套後端依既有測試前提設定 `LIFEWORLD_NODE`，環境條件不足的案例維持原有跳過及預期失敗標記。
+
+## 2026-11-30 PR #30 私人筆記整併
+
+- 後端先以兩個新案例確認紅燈。有效身分的模擬請求原先進入來源檢查並回傳 422，正文單欄位的筆記寫入原先因缺少 `kind`／`title` 回傳 422。修正後以 spy 核對停用請求零來源讀取、零費用預留及零模型呼叫。另核對舊筆記資料、跨帳號隔離、人物設定回執與正式紀錄、連勝、進度、積分的完整性。
+- 原本的產品瀏覽器案例保留，四用途入口、標題、用途選擇、AI 多輪輸出和新筆記選來源的斷言改成此次核准的單一表單、正文保存、舊來源回讀及零模擬請求。後端舊契約案例明確開啟旗標並使用合成傳輸，繼續檢查來源撤回、歷史輸入和權限。獨立展示原型的驗收範圍沿用原設計。
+- 390×844 Playwright 截圖位於 `/tmp/private-notes-list.png` 與 `/tmp/person-card-private-notes.png`，分別從紀錄次要連結與人物卡進入。畫面檢查包含同名標題、隱私提示、純文字表單、筆記清單、人物篩選，以及底部主分頁。
+
+| 測試 | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| Node 前端 | 78 | 0 | 0 |
+| SQLite 後端及音訊／前端回歸 | 111 | 0 | 0 |
+| Chromium（誕生 8、上手 4、今日 4、登出 4、指南 20、BGM 4、人物 4、完整旅程 4、公開核心 3） | 55 | 0 | 0 |
+| 隔離 PostgreSQL 18 補驗 | 11 | 0 | 0 |
+
+首次合併收集遇到兩份 `test_bgm_seamless.py` 同名，改在各自套件執行。Chromium 初跑的單一失敗來自新案例直接以 `list.append` 註冊事件。改用 Playwright 接受的函式後，單案及完整 Chromium 複驗皆通過。驗收限本機隔離資料與合成模型。埠 8013 與 55433 已關閉，原 8001 仍在監聽。
+
+隔離瀏覽器服務使用以下命令。SQLite 與時鐘檔都在 `/tmp` 下，PostgreSQL 補驗使用另開的合成 PG18 容器，測試模型使用替身。
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m browser_tests.clock_server \
+  --data-dir /tmp/lw-b12-browser.mffutk/data \
+  --clock-file /tmp/lw-b12-browser.mffutk/clock --port 8013
+```
+
+```bash
+node --test tests/*.cjs
+
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest \
+  tests/ai/test_ai_runtime.py tests/test_evidence_notes.py tests/test_people.py \
+  tests/test_persons.py tests/test_persons_fixes.py tests/test_public_relationship_engine.py \
+  tests/test_review_security_fixes.py tests/test_public_release_acceptance.py \
+  tests/test_public_closed_gate.py tests/test_rc_security.py tests/test_bgm_seamless.py \
+  tests/test_frontend_audio_birth_lifecycle.py tests/test_frontend_today.py \
+  -q --tb=short -p no:cacheprovider --junitxml=/tmp/lw-b12-browser.mffutk/backend.xml
+
+LIFEWORLD_TEST_URL=http://127.0.0.1:8013 \
+LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-b12-browser.mffutk/clock LIFEWORLD_PRIVATE_NOTES_SCREENSHOTS=/tmp \
+PYTHONPATH=/tmp/lw-pytest-wakeup:tests PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest \
+  browser_tests/test_birth_interaction.py browser_tests/test_onboarding.py browser_tests/test_today.py \
+  browser_tests/test_logout_recovery.py browser_tests/test_product_guide_integration.py \
+  browser_tests/test_bgm_seamless.py browser_tests/test_people.py browser_tests/test_journey.py \
+  browser_tests/test_public_core_additions.py \
+  -q --tb=short -p no:cacheprovider --junitxml=/tmp/lw-b12-browser.mffutk/browser.xml
+```
+
+PG18 補驗在新開的 `127.0.0.1:55433` 執行。環境中的 `LIFEWORLD_TEST_PG_PASSWORD` 使用本次合成容器的臨時密碼。
+
+```bash
+export LIFEWORLD_TEST_PG_HOST=127.0.0.1 LIFEWORLD_TEST_PG_PORT=55433 LIFEWORLD_TEST_BACKEND=postgresql
+export PYTHONDONTWRITEBYTECODE=1
+.venv/bin/python scripts/pg_test_bootstrap.py
+.venv/bin/python -m pytest \
+  tests/test_evidence_notes.py::test_body_only_note_preserves_legacy_notes_and_formal_progress \
+  tests/ai/test_ai_runtime.py::test_simulation_is_disabled_before_reading_sources_or_spending \
+  tests/test_postgres_integration.py::test_catalog_types_constraints_ownership_and_no_theater \
+  tests/test_persons_fixes.py -q --tb=short -p no:cacheprovider
+```
+
+## 2026-11-30 PR #30 獨立誕生主舞台
+
+- 新訪客保存首個目標後，原版驗收先在 `#world` 與預期 `#birth` 的斷言出現紅燈。新版通過獨立路由、導覽及待辦／習慣隱藏、三次觸控與鍵盤輸入、650ms／250ms 動畫鎖、正常動態小於 3.5 秒、重整接續及按鈕確認後才進世界。390×844 與 1440×844 的文案、主舞台和進入按鈕皆在首屏。
+- 測試確認 `egg-fine → egg-deep → first-hatch` 的呼叫與 Chromium 原生播放。開啟聲音偏好時，世界 BGM 在誕生場景以 Web Audio 開始循環，按按鈕進世界時沒有停播或重啟。三首正式 BGM 的解碼、接縫與多聲部測試均通過。
+- 首次確認驗收計入「走進我的世界」，共 11 次操作。保留 60 秒、三習慣首屏、寫入次數及重送冪等的斷言。PWA 模擬每次讀取延遲 120ms 時，初測桌面重整儀式出現版面位移。讓主舞台跨欄後，320、390、768、1440 四種寬度的 `#birth` 冷啟 CLS 複測皆為 0。
+- 目標、世界與音樂測試使用本機隔離資料。隔離埠 8012 已關閉，原本的 8001 仍在監聽。實體裝置與部署驗收為 NOT RUN。
+
+| 測試 | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| `node --test tests/*.cjs` | 76 | 0 | 0 |
+| `test_birth_interaction.py` | 8 | 0 | 0 |
+| `test_onboarding.py` | 4 | 0 | 0 |
+| `test_today.py` | 4 | 0 | 0 |
+| `test_logout_recovery.py` | 4 | 0 | 0 |
+| `test_product_guide_integration.py` | 20 | 0 | 0 |
+| `tests/test_bgm_seamless.py` | 3 | 0 | 0 |
+| Alpha、測試帳密、PWA 與前端契約補驗 | 20 | 0 | 0 |
+| 完整旅程與舊目標精靈補驗 | 9 | 0 | 0 |
+| 重整、首次設定與第一筆快速確認複驗 | 6 | 0 | 0 |
+
+隔離服務以 `.venv/bin/python -m browser_tests.clock_server --data-dir /tmp/lw-b10-browser.J2qaN4/data --clock-file /tmp/lw-b10-browser.J2qaN4/clock --port 8012` 啟動。關鍵測試命令如下。
+
+```bash
+node --test tests/*.cjs
+LIFEWORLD_TEST_URL=http://127.0.0.1:8012 LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-b10-browser.J2qaN4/clock \
+  PYTHONPATH=/tmp/lw-pytest-wakeup:tests PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest \
+  browser_tests/test_birth_interaction.py browser_tests/test_onboarding.py browser_tests/test_today.py \
+  browser_tests/test_logout_recovery.py browser_tests/test_product_guide_integration.py tests/test_bgm_seamless.py \
+  -q --tb=short -p no:cacheprovider --junitxml=/tmp/lw-b10-key.xml
+```
+
+用同一服務網址與 `PYTHONPATH` 補驗。
+
+```bash
+LW_PWA_EVIDENCE_DIR=/tmp/lw-b10-pwa .venv/bin/python -m pytest \
+  browser_tests/test_public_alpha_ui.py browser_tests/test_public_password_browser.py \
+  browser_tests/test_lw_pwa_baseline.py tests/test_frontend_audio_birth_lifecycle.py \
+  tests/test_frontend_today.py -q --tb=short -p no:cacheprovider --junitxml=/tmp/lw-b10-extra.xml
+LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-b10-browser.J2qaN4/clock .venv/bin/python -m pytest \
+  browser_tests/test_journey.py browser_tests/test_goal_flow.py -q --tb=short -p no:cacheprovider
+.venv/bin/python -m pytest \
+  browser_tests/test_birth_interaction.py::test_unfinished_birth_is_shared_by_world_and_birth_after_reload \
+  browser_tests/test_onboarding.py browser_tests/test_today.py::test_first_confirmation_within_eleven_clicks \
+  -q --tb=short -p no:cacheprovider
+```
+
+Playwright 截圖位於 `/tmp/birth-mobile-egg.png`、`/tmp/birth-mobile-cracked.png`、`/tmp/birth-mobile-hatched.png` 與 `/tmp/birth-desktop-hatched.png`。舊測試產物已恢復至原版本。設計盤點見[獨立誕生主畫面](ux/HERITAGE_RESTORE_PR30.md#獨立誕生主畫面)。
+
+## 2026-11-30 PR #30 心血還原與前端反應速度
+
+- Browser 首次流程驗證兩個孵化入口、三下順序、Lumi 第三下才出現、正常動態全程少於 3.5 秒、三段音效呼叫、重整接續與減少動態。390×844 保留今日三個「做完了」、48px 頂欄與四個 60px 底欄按鈕。首次確認上限 10 次，測試中的上手時間在 60 秒內。
+- 登出延遲 2 秒時，歡迎頁在 300ms 內切換，伺服器尚未撤銷期間不顯示私人世界。另驗證撤銷失敗可重試、重新整理保持在歡迎頁、本機媒體逾時的退路及 Google 同 Owner 表單保留。確認失敗恢復操作，重送不重複入帳。
+- Chromium 完整收集 44 檔、397 案。以 `PYTHONPATH=tests` 執行 `.venv/bin/python -m pytest browser_tests -q --tb=short`。最後一輪用同一 pytest 命令選取完整收集的五組檔案，跨日案例先獨立執行一次，主服務為 `LIFEWORLD_TEST_URL=http://127.0.0.1:8021`，並設定同一隔離時鐘的 `LIFEWORLD_TEST_CLOCK_FILE`。第一輪分組共 394 passed／3 failed／0 skipped。三案因並行等待或手機底欄遮住操作而失敗，單進程與關鍵流程一起複測為 **30 passed／0 failed／0 skipped**。合計 397 個唯一案例均已通過。
+- `node --test tests/*.cjs` 為 **76 passed／0 failed／0 skipped**。以 `LIFEWORLD_NODE` 指定本機 Node，執行 `.venv/bin/python -m pytest -q tests/test_frontend_audio_birth_lifecycle.py tests/test_frontend_today.py tests/test_person_choices_frontend.py` 為 **7 passed／0 failed／0 skipped**。
+- 服務 8011、8021、8022 都已關閉。Google 驗證使用本機 GIS／驗證器替身。真實 OAuth、實機手機及部署延遲為 NOT RUN。互動盤點與請求數見 [PR #30 心血還原](ux/HERITAGE_RESTORE_PR30.md)。
+
+## 2026-11-29 Linux 瀏覽器回歸
+
+- 即時服務的測試日期以帳號時區及伺服器時鐘為準。Alpha 與 Google 替身保留各自的固定時鐘。唯讀比對排除每次請求重新產生的 `user.server_now`，其餘世界狀態照常比對。
+- 測試伺服器、日誌及新增截圖使用暫存目錄，測試不再依賴 macOS 的 `/private/tmp`。早期驗證截圖仍可用 `LIFEWORLD_UX_ARTIFACT_DIR` 指定。子程序預設使用目前 pytest 的 Python，可由 `LIFEWORLD_API_TEST_PYTHON` 覆寫。
+- Google 交換測試預設自行在隨機本機埠啟動。手動模式可用 `.venv/bin/python -m browser_tests.google_transition_server --data-dir "$(mktemp -d /tmp/lw-google.XXXXXX)"`，再以 `GOOGLE_TRANSITION_TEST_URL=http://127.0.0.1:8010` 指向該實例。
+- 紀錄測試依序操作原文與時間、目標與數量、人物和核對。AI 案例走原有授權流程，素材的無辨識服務案例使用獨立 fixture。
+
+在第一個終端機啟動隔離服務。新時鐘檔預設為 `realtime`，`--synthetic-ai` 只啟用本機替身。
+
+```bash
+lw_browser_dir=$(mktemp -d /tmp/lw-browser.XXXXXX)
+printf '%s\n' "$lw_browser_dir/clock"
+.venv/bin/python -m browser_tests.clock_server --data-dir "$lw_browser_dir/data" \
+  --clock-file "$lw_browser_dir/clock" --port 8001 --synthetic-ai
+```
+
+在第二個終端機把 `LIFEWORLD_TEST_CLOCK_FILE` 指向同一份時鐘檔。到期回顧測試會暫時調時，結束後還原。
+
+```bash
+LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-browser.XXXXXX/clock PYTHONPATH=tests \
+  .venv/bin/python -m pytest browser_tests -q --tb=short
+```
+
+本輪後端 846 passed、0 failed、96 skipped、1 xfailed，使用沙盒外置的 asyncio pipe 相容層。Node 前端 7 個測試檔通過。隔離啟動器與 API 冒煙測試 4 passed，含 2034 年 12 月時鐘、AI 授權與預留及 Google 替身交換。Chromium 收集 368 案，啟動遇到 `shutdown: Operation not permitted`，瀏覽器操作為 NOT RUN。
+
+## 2026-11-29 MLP P0 3D 房間、使用指南與音訊
+
+- `LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider --ignore=browser_tests`：844 passed、96 skipped、1 xfailed。
+- 前端單元：`tests/frontend_today.cjs`、`frontend_birth_lifecycle.cjs`、`frontend_audio_lifecycle.cjs`、`frontend_softlife.cjs` 全部通過。
+- Chromium（隔離服務 `127.0.0.1:8001`）：`browser_tests/test_today.py`、`test_onboarding.py`、`test_lw_pwa_baseline.py`、`test_lw_pwa_shell.py` 與 `tests/test_pwa_install.py` 共 34 passed，含 390×844 首屏三個「做完了」、頂欄 ≤48px、3D 房間／目標蛋載入、使用指南與首次提示消失。
+- 21 支寫死日期的舊瀏覽器案例本輪未改動。
+
+## 2026-11-29 MLP P0 快速確認、手機頂部列與狀態文案
+
+- 原 pytest 命令受沙盒 Unix socket 寫入限制而中止。使用 repo 外既有的 pipe 相容層執行 `PYTHONPATH=/tmp/lw-pytest-wakeup LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider`，844 passed / 0 failed，96 skipped，1 xfailed。
+- `PYTHONPATH=tests .venv/bin/python -m pytest browser_tests --collect-only -q -p no:cacheprovider` 收集 367 項。瀏覽器操作 NOT RUN。待驗項目包括 390×844 首屏、48px 頂部列、原有功能入口、桌面導覽及快速確認的空白／零值提示。
+
+## 2026-11-29 MLP P0 首次體驗微調
+
+- 使用 repo 外既有 asyncio pipe 相容層執行 `PYTHONPATH=/tmp/lw-pytest-wakeup LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider`。844 passed / 0 failed，96 skipped，1 xfailed。
+- `PYTHONPATH=tests .venv/bin/python -m pytest browser_tests --collect-only -q -p no:cacheprovider` 收集 366 項。瀏覽器操作 NOT RUN。案例涵蓋訪客保存說明展開、手機與桌面蛋圖尺寸和置中、孵化與重整文案、英文小標移除及清理按鈕顯示。
+
+## 2026-11-29 MLP P0 今天、快速確認與慶祝
+
+- `/state` 依帳號時區回讀已採計的習慣與實際數量，已驗證跨日、帳號隔離、草稿和待採計不計入習慣完成數。
+- `LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider` 受沙盒 Unix socket 寫入限制而逾時。改用儲存庫外的暫存 asyncio pipe 相容層執行相同套件，844 passed / 0 failed，96 skipped，1 xfailed。PG18 實機 NOT RUN。
+- `PYTHONPATH=tests .venv/bin/python -m pytest browser_tests --collect-only -q -p no:cacheprovider` 收集 366 項。Chromium 操作 NOT RUN。新增 390×844 首屏、首次確認 ≤8 次點擊、減少動態效果、重整不重播及確認回應遺失後冪等重送案例。人物案例驗證三分頁及直接開啟 `#people`。
+
+## 2026-11-29 MLP P0 首次使用與主導覽
+
+`LIFEWORLD_NODE=$(which node) .venv/bin/python -m pytest -q -p no:cacheprovider` 套用 repo 外暫存的 asyncio pipe 相容層後為 841 passed、0 failed、96 skipped、1 xfailed。原命令受沙盒的 Unix socket 寫入限制卡住。Chromium 手機／桌面兩案例在啟動時各出現 1 個環境 ERROR，瀏覽器操作 NOT RUN。PG18 實機驗證 NOT RUN。
+
+## 2026-11-29 MLP P0 每日連續紀錄與 Lumi
+
+純函式 16 passed，SQLite 訪客整合 1 passed（基準版本因缺少 `streak` 失敗）。完整後端 838 passed、0 failed、96 skipped、1 xfailed。沙箱禁止 asyncio 內部 socket 寫入，整合與完整測試以暫存的本機 pipe 相容層執行。PG18 實機驗證 NOT RUN。
+
 ## 2026-11-07 GCP-144 孵化互動
 
 隔離Chromium `browser_tests/test_birth_interaction.py -q --tb=short`：4 passed（桌面／觸控，各含reduced motion）。驗證三次點擊、動畫鎖及第三階段揭露。完整後端旅程未重跑；線上與DB驗收不在此證據範圍。詳見[盤點與限制](art/README.md)。
@@ -216,3 +403,108 @@ NOT RUN：Cloud Build、Cloud Run 部署、真實 alpha 的 011 與權限套用�
 ## 2026-11-12 · web 發布允許公開存取
 
 `deploy/tests/test_release.py`：32 OK（新增 web 公開仍可發布、API 公開在部署前拒絕；修改前 web 那一項錯誤）。`tests/test_api_build_config.py`＋`deploy/tests/test_web_main.py`：14 passed。唯讀預檢 api、web 都是 `PREFLIGHT_OK`。NOT RUN：經 main 觸發的 web 實際發布。
+
+
+## 手機導覽、上手衡量與每週任務
+
+本輪日期盤點直接修改 43 個測試函式及 8 個既有共用函式。共用函式的呼叫案例一併改用相對日期。下列為直接變更清單。
+
+- [test_connections.py](../browser_tests/test_connections.py)
+  - `seed_stories`
+- [test_draft_ai_consent_ui.py](../browser_tests/test_draft_ai_consent_ui.py)
+  - `review`
+  - `test_step1_ai_intent_uses_existing_review_consent_not_early_provider`
+- [test_draft_basic_ui.py](../browser_tests/test_draft_basic_ui.py)
+  - `record`
+- [test_draft_review.py](../browser_tests/test_draft_review.py)
+  - `test_review_summary_tasks_survive_save_reload_and_confirm`
+  - `test_review_save_failure_keeps_inputs_and_source_recheck_survives_reload`
+  - `test_saving_unreviewed_summary_does_not_silently_accept_missing_source_hash`
+  - `test_two_person_review_candidates_are_checked_independently_before_confirm`
+  - `test_raw_candidate_recheck_and_missing_evidence_do_not_guess_or_write_early`
+  - `test_existing_person_preview_shows_prior_facts_without_overwriting_them`
+  - `test_candidate_person_version_conflict_keeps_review_and_does_not_write`
+  - `test_step3_manual_supplement_to_review_confirm_without_seeded_candidates`
+  - `test_step3_unadded_input_is_protected_and_local_draft_restores_both_stages`
+  - `test_step3_compact_picker_has_explicit_role_and_keeps_plain_diary_path`
+- [test_early_validation.py](../browser_tests/test_early_validation.py)
+  - `test_goal_period_early_warning_and_explicit_omit_keeps_values`
+  - `test_backend_range_rejection_guides_step2_and_preserves_summary`
+  - `test_goal_switch_reload_and_date_change_revalidate`
+  - `test_two_goals_keep_independent_quantities`
+  - `test_goal_period_uses_goal_timezone_at_real_ui_boundary`
+  - `test_server_race_rejection_always_has_visible_return_to_step2`
+- [test_experience_four_steps.py](../browser_tests/test_experience_four_steps.py)
+  - `test_pending_four_steps_and_choices`
+  - `test_guest_diary_and_failure_preserves_input`
+  - `test_cancel_pending_person_leaves_no_orphan`
+  - `test_goal_quantity_and_media_survive_steps`
+- [test_experience_people_picker.py](../browser_tests/test_experience_people_picker.py)
+  - `record`
+  - `test_existing_participation_and_same_person_mention_both_survive_edit`
+- [test_flow_wireframe.py](../browser_tests/test_flow_wireframe.py)
+  - `test_full_wireframe_goal_record_people_and_night`
+  - `test_history_survives_next_challenge_and_cancelled_extension`
+  - `test_followup_task_can_be_selected_by_a_later_record`
+- [test_gate_a_evidence.py](../browser_tests/test_gate_a_evidence.py)
+  - `test_gate_a_full_flow_video_and_readback`
+- [test_goal_flow.py](../browser_tests/test_goal_flow.py)
+  - `fill_wizard`
+  - `test_wizard_survives_refresh_and_cancel`
+- [test_integration_person_details.py](../browser_tests/test_integration_person_details.py)
+  - `seed`
+  - `test_saved_draft_delete_only_clears_its_media_scope`
+  - `test_saved_multi_person_draft_roundtrip_and_confirm_do_not_drop_targets`
+  - `test_manual_summary_survives_return_and_requires_review_when_raw_changes`
+  - `test_unsaved_summary_does_not_leak_into_another_draft`
+  - `test_two_pending_people_can_be_added_with_independent_roles_before_confirm`
+  - `test_partial_multi_person_local_draft_survives_leaving_and_new_page`
+  - `test_mobile_record_focus_has_explicit_exit_and_restores_navigation`
+  - `test_pending_person_capacity_refuses_extra_without_losing_existing_names`
+  - `test_step4_relationship_preview_is_read_only_and_keeps_people_separate`
+  - `test_person_preview_long_source_scrolls_without_moving_footer`
+  - `test_person_review_is_unique_and_resets_only_after_relationship_change`
+  - `test_new_draft_revision_keeps_edited_goal_quantity_in_summary_and_confirm`
+- [test_journey.py](../browser_tests/test_journey.py)
+  - `test_complete_browser_journey_with_upgrade_preserves_selected_goal_and_contribution`
+  - `test_out_of_period_credit_shows_error_and_can_save_without_credit`
+- [test_moment_integration.py](../browser_tests/test_moment_integration.py)
+  - `start`
+  - `test_moment_tabs_keep_text_media_and_time_feedback`
+  - `test_category_change_preserves_visible_unadded_input_and_can_add_next`
+- [test_people.py](../browser_tests/test_people.py)
+  - `seed`
+
+固定時鐘涵蓋 `test_public_alpha_ui.py`、`test_lw_pwa_baseline.py`、Google transition 與 RC 專用測試服務，以及原型既有 `demoTime` 的日曆案例。跨日測試 `test_expiry_extend_and_apply_pending_in_real_browser` 繼續使用 `clock_server` 的可推進時鐘。原型完整旅程新增 Playwright 固定時間。
+
+剩餘固定值用於人工輸入的歷史任職資料、原型歷史經歷、攔截回傳的合成 AI 收據與證據路徑。靜態盤點未發現其他日期依賴未凍結正式 App 測試服務的案例。
+
+本輪驗證結果
+
+- 指定非瀏覽器 pytest 命令在 asyncio 喚醒 socket 遇到沙盒限制。使用儲存庫外的 OS pipe 相容層執行同一套件，846 passed／0 failed／96 skipped／1 xfailed。最後再跑上手事件與目標儀表板，11 passed／0 failed。
+- `node --test tests/frontend_{today,onboarding,audio_lifecycle}.cjs`，3 個測試檔通過。
+- `PYTHONPATH=tests` 收集 368 個瀏覽器案例。執行 `browser_tests/test_today.py` 時 Chromium 啟動遭沙盒拒絕，1 個環境 ERROR，實際畫面與跨日流程為 NOT RUN。
+- 實際訪客的上手中位數及完成率待量測。
+
+### Chromium 失敗案例定向修復
+
+- 修復前重跑原定五案，1 passed／4 failed。AI 停用案當輪通過，另以舊助手重試五次也通過。Google 在訪客身分回讀前打開對話框，首頁在世界快照失敗後未呈現 Lumi 與重試，Alpha 手機及桌面在配額階段未等到匿名入口。
+- 修復後原定五案 5 passed／0 failed。最終合併重跑原定五案及九個相鄰案例，14 passed／0 failed／0 skipped。包含原有「今天」首屏、八次點擊、頂欄高度及快速確認重送驗證。未重跑完整套件。
+
+```bash
+LIFEWORLD_TEST_CLOCK_FILE=/tmp/lw-browser.4zHOiu/clock \
+LIFEWORLD_TEST_URL=http://127.0.0.1:8001 PYTHONPATH=/tmp/lw-pytest-wakeup:tests \
+  .venv/bin/python -m pytest \
+    browser_tests/test_draft_ai_consent_ui.py::test_unavailable_capability_keeps_manual_and_does_not_call_provider \
+    browser_tests/test_google_world_transition.py::test_cancel_and_unknown_login_preserve_guest \
+    browser_tests/test_home_habits.py::test_home_error_keeps_lumi_and_retry \
+    browser_tests/test_public_alpha_ui.py::test_alpha_real_browser_goal_record_refresh_and_quota \
+    'browser_tests/test_draft_ai_consent_ui.py::test_manual_default_first_consent_cancel_and_reuse_keep_candidate_editable[390]' \
+    browser_tests/test_draft_ai_consent_ui.py::test_revoke_is_real_and_next_selection_requires_consent_again \
+    browser_tests/test_draft_ai_consent_ui.py::test_provider_failure_preserves_manual_and_failure_receipts \
+    'browser_tests/test_google_world_transition.py::test_existing_world_switch_and_local_cleanup_are_owner_scoped[False]' \
+    'browser_tests/test_home_habits.py::test_home_rows_and_context[390]' \
+    browser_tests/test_public_alpha_ui.py::test_alpha_guest_primary_entry_needs_no_registration \
+    browser_tests/test_today.py \
+    -q --tb=short -p no:cacheprovider
+```

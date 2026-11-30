@@ -130,39 +130,48 @@ const MediaUI = (() => {
     finally {db?.close();}
   }
   let audioMaxBytes=5*1024*1024;
-  async function preparePhoto(file) {
-    // 手機原圖可較大；只在裝置縮圖，伺服器收到的是有界JPEG，不保存原圖。
+  async function preparePhoto(file, maxOutputBytes) {
+    // 佐證與經歷共用裝置端壓縮。用瀏覽器依 EXIF 轉正後的尺寸繪製，輸出 JPEG 不再帶原方向標籤。
     if(file.type && !/^image\/(jpeg|png|webp|heic|heif|avif)$/.test(file.type.split(';')[0]))throw new Error('不支援此格式，請選擇手機相片或PNG、JPEG、WebP、HEIC、AVIF圖片。');
     if(!file.size)throw new Error('沒有取得有效照片，請重拍或從相簿選取。');
-    if(file.size>64*1024*1024)throw new Error('照片超過裝置處理容量64 MiB，請使用一般拍照模式或另存較小副本。');
+    if(file.size>64*1024*1024)throw new Error('這張照片太大，請換一張照片。');
     const url=URL.createObjectURL(file),image=new Image();
     try {
       image.src=url;
-      try {await image.decode();} catch {throw new Error('此瀏覽器無法解碼相片，請從相簿另存JPEG或使用相機相容格式；尚未上傳。');}
+      try {await image.decode();} catch {throw new Error('此瀏覽器無法開啟這張照片，請選擇另一張照片或拍照後再試。');}
       const w=image.naturalWidth,h=image.naturalHeight;
       if(!w||!h||w*h>100000000)throw new Error('相片尺寸超過裝置處理容量，請使用一般拍照模式。');
-      let edge=Math.min(2400,Math.max(w,h));
+      const limit=Math.min(500*1024,maxOutputBytes);
+      let edge=Math.min(1600,Math.max(w,h));
       for(let scale=0;scale<4;scale++,edge=Math.round(edge*.75)) {
         const ratio=Math.min(1,edge/Math.max(w,h)),canvas=document.createElement('canvas');
         canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
-        const context=canvas.getContext('2d');if(!context)throw new Error('裝置圖片處理資源不足，請稍後重試或另存較小副本。');context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
-        for(const quality of [.88,.72,.56]) {
-          const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
-          if(blob?.size && blob.size<=maxBytes) {
-            const result=new File([blob],(file.name||'手機相片').replace(/\.[^.]*$/,'')+'.jpg',{type:'image/jpeg'});
-            canvas.width=canvas.height=1;return result;
+        try {
+          const context=canvas.getContext('2d',{alpha:false});
+          if(!context)throw new Error('裝置暫時無法處理這張照片，請稍後再試。');
+          context.fillStyle='#fff';
+          context.fillRect(0,0,canvas.width,canvas.height);
+          context.drawImage(image,0,0,canvas.width,canvas.height);
+          for(const quality of [.82,.68]) {
+            const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+            if(blob?.type==='image/jpeg' && blob.size>0 && blob.size<=limit) {
+              const name=(file.name || '手機相片').replace(/\.[^.]*$/,'').slice(0,180) || '手機相片';
+              return new File([blob], name+'.jpg', {type:'image/jpeg'});
+            }
           }
-        }
-        canvas.width=canvas.height=1;
+        } finally {canvas.width=canvas.height=1;}
       }
-      throw new Error('相片無法在安全容量內整理，請另存較小副本；尚未上傳。');
+      throw new Error(photoUploadError(413));
     } finally {URL.revokeObjectURL(url);}
+  }
+  function photoUploadError(status) {
+    return status===413 ? '這張照片還是太大，請換一張或再試一次。' : '';
   }
   async function addFile(file, kind, session = active) {
     if (!session || !file) return;
     const originalName=file.name,originalBytes=file.size;
     if(kind!=='audio') {
-      const task=preparePhoto(file);photoJobs.add(task);
+      const task=preparePhoto(file,maxBytes);photoJobs.add(task);
       try {file=await task;} finally {photoJobs.delete(task);}
       if(session.invalidated || ctx.state.me?.owner_id!==session.owner)return;
     }
@@ -233,15 +242,20 @@ const MediaUI = (() => {
     try {
       const body=new FormData(); body.append('kind',item.kind); body.append('file',item.blob,item.uploadName||item.name);
       const response=await fetch('/api/media/recognize',{method:'POST',headers:{'X-CSRF-Token':ctx.state.csrf,'Idempotency-Key':crypto.randomUUID()},body,signal:controller.signal,credentials:'same-origin'});
-      const data=await response.json();
-      if(!response.ok) throw new Error(data.error?.message||'辨識未完成，請保留素材並重試。');
-      if(typeof data.text!=='string'||!data.text.trim()||data.text.length>20000||data.applied!==false) throw new Error('辨識回應不完整，請重試或手動校對。');
+      const data=await response.json().catch(()=>null);
+      if(!response.ok) throw new Error(
+        (item.kind!=='audio' && photoUploadError(response.status)) || data?.error?.message || '辨識未完成，請保留素材並重試。');
+      if(typeof data?.text!=='string'||!data.text.trim()||data.text.length>20000||data.applied!==false) throw new Error('辨識回應不完整，請重試或手動校對。');
       // 移除、取消或返回後的舊回應不得重新插入或覆蓋校對內容。
       if(controller.signal.aborted || !session.items.includes(item)) return;
       item.originalText=data.text; item.receipt=data.source;
       if ((item.editRevision || 0) === editRevision) {item.editedText=data.text; item.checked=false;}
       else item.error='辨識已完成，已保留你等待期間的手動校對；辨識原文可展開查看。';
-    } catch(error) {if(!controller.signal.aborted && session.items.includes(item)) item.error=error.message || '連線失敗，素材仍保留。';}
+    } catch(error) {
+      if(!controller.signal.aborted && session.items.includes(item)) {
+        item.error=error instanceof TypeError ? '目前無法連線，素材仍保留，請稍後再試。' : error.message;
+      }
+    }
     finally {if(requests.get(item.id)===controller)requests.delete(item.id); await persist(session); if(active===session)draw();}
   }
   function cancelRequests(session=active) {
@@ -366,5 +380,5 @@ const MediaUI = (() => {
     window.addEventListener('beforeunload',event=>{if(recorder||recordingSession){event.preventDefault();event.returnValue='';}});
   }
   async function awaitReady(){await Promise.all([...photoJobs]);}
-  return {awaitReady,initialize,clearDraft,clearOwner,mount,capture,leave,bindDraft,discard,renderDrafts,keepLocal};
+  return {awaitReady,initialize,clearDraft,clearOwner,mount,capture,leave,bindDraft,discard,renderDrafts,keepLocal,preparePhoto,photoUploadError};
 })();

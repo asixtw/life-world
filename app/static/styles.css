@@ -386,6 +386,51 @@ legend{
 .note-card{
   border-left:3px solid #c7b994
 } /* 設定私人筆記卡片的外觀、狀態或排列 */
+.note-card h3{
+  overflow-wrap:anywhere
+}
+.private-notes .heading {
+  margin-bottom: 16px;
+}
+.private-notes [hidden] {
+  display: none;
+}
+.note-scope {
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+#note-content {
+  min-height: 100px;
+}
+.note-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+}
+.note-prompts button {
+  border-radius: 999px;
+  min-height: 44px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+.note-actions button {
+  min-height: 44px;
+}
+.note-actions .note-delete {
+  color: #8a4036;
+}
+#note-privacy {
+  margin: 10px 0 0;
+}
+#evidence-error:empty, #evidence-status:empty, [data-note-error]:empty {
+  margin: 0;
+}
+.photo-grid:empty {
+  display: none;
+}
 .calendar-grid{
   display:grid;grid-template-columns:repeat(7,1fr);gap:5px
 } /* 設定目前 28 日排程預覽的外觀、狀態或排列 */
@@ -413,6 +458,8 @@ legend{
 #notice>.callout{
   margin:0
 } /* 設定頁面錯誤與狀態訊息的外觀、狀態或排列 */
+.guest-save-notice summary{cursor:pointer}
+.guest-save-notice summary span{text-decoration:underline}
 .retry-link{
   color:var(--green);font-size:12px;background:none;border:0;text-decoration:underline
 } /* 設定重試操作入口的外觀、狀態或排列 */

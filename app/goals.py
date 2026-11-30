@@ -1,10 +1,12 @@
 """單一挑戰、實際日期安排與人工回顧；共用既有交易與帳本。"""  # 不另建第二套目標資料。
+from collections import defaultdict
 from calendar import monthrange  # 計算不同月份與閏年的天數。
 from datetime import date, datetime, timedelta  # 分離當地日期與 UTC 時間。
 from decimal import Decimal  # 精確保存習慣數量。
 import json  # 保存排程與回顧快照。
 from uuid import uuid4  # 產生固定識別碼。
 from zoneinfo import ZoneInfo  # 使用目標固定時區。
+from .postgres import execute_batch
 from .errors import require  # 沿用可識別的領域錯誤。
 from .schemas import format_decimal  # 沿用精確數量格式。
 
@@ -37,38 +39,117 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
 
     def create_goal(self, owner, data):  # 同一交易保證只啟動一個目標。
         with self.db.connect(write=True, owner=owner) as c:  # 寫鎖序列化兩個視窗的競爭。
-            user = self._owned_user(c, owner)  # 核對原帳號。
-            require(bool(user['bio'] and user['name']), 409, 'bio_required', '請先完成 Bio。')  # 保留首次引導限制。
-            cached, fingerprint = self._cached(c, owner, 'goal:create', data.request_id, data.model_dump(mode='json'))  # 先處理重試，再檢查單一名額。
+            users, receipts, open_goals = execute_batch(c, [
+                ('SELECT * FROM users WHERE id=?', (owner,)),
+                (self._RECEIPT, (owner, 'goal:create', data.request_id)),
+                ("SELECT 1 FROM goals WHERE owner_id=? AND status='active' AND ended_at IS NULL", (owner,)),
+            ])
+            user = users.fetchone()
+            require(user is not None, 401, 'session_required', '使用者不存在。')
+            if user['status'] != 'guest' and not user['hatched_at']:
+                require(bool(user['bio'] and user['name']), 409, 'bio_required', '請先完成 Bio。')
+            cached, fingerprint = self._check_receipt(receipts.fetchone(), data.model_dump(mode='json'))
             if cached: return cached  # 不因後來結束而重建舊請求。
-            require(not c.execute("SELECT 1 FROM goals WHERE owner_id=? AND status='active' AND ended_at IS NULL", (owner,)).fetchone(), 409, 'open_goal_exists', '先完成或結束目前挑戰，再開始下一個目標。')  # 舊多目標與待回顧同樣阻擋。
+            require(not open_goals.fetchone(), 409, 'open_goal_exists', '先完成或結束目前挑戰，再開始下一個目標。')  # 舊多目標與待回顧同樣阻擋。
             start = self._goal_today(user)  # 由伺服器決定開始日期。
             require(data.deadline >= start, 422, 'invalid_deadline', '截止日不可早於今天。')  # 不預填或推定期限。
             for action in data.actions: self._validate_schedule(action.dates, action.weekdays, start, data.deadline)  # 整批驗證後才建立。
             goal_id, now = str(uuid4()), self.now().isoformat()  # 唯一挑戰與提交時間。
-            c.execute("INSERT INTO goals(id,owner_id,title,outcome,status,created_at,start_date,deadline,schedule_timezone) VALUES (?,?,?,?,'active',?,?,?,?)", (goal_id, owner, data.title, data.outcome, now, start.isoformat(), data.deadline.isoformat(), user['timezone']))  # 保存明確期限與固定時區。
-            for position, action in enumerate(data.actions):  # 固定三個習慣，保留顯示順序。
-                target = action.target or format_decimal(Decimal(action.per_occurrence) * len(action.dates))  # 新習慣依每次量推算安排總量。
-                c.execute('INSERT INTO actions(id,goal_id,owner_id,title,unit,target,level,weekdays,position,per_occurrence,schedule_dates,cycle,target_is_derived) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', (str(uuid4()), goal_id, owner, action.title, action.unit, target, action.level, encoded(action.weekdays), position, action.per_occurrence, encoded(sorted(day.isoformat() for day in action.dates)), action.cycle, (action.target is None)))  # 不將安排寫入貢獻或帳本。
-            c.execute('INSERT INTO habit_quantity_versions(action_id,effective_from,quantity,created_at) SELECT id,?,per_occurrence,? FROM actions WHERE goal_id=?', (start.isoformat(), now, goal_id))
-            c.execute('UPDATE users SET hatched_at=COALESCE(hatched_at,?) WHERE id=?', (now, owner))  # 只有第一個成功目標孵化 Lumi。
-            result = self._goal(c, goal_id, owner)  # 組合已提交內容。
-            self._remember(c, owner, 'goal:create', data.request_id, fingerprint, result)  # 與目標同交易去重。
+            statements = [
+                ("INSERT INTO goals(id,owner_id,title,outcome,status,created_at,start_date,deadline,schedule_timezone) "
+                 "VALUES (?,?,?,?,'active',?,?,?,?)",
+                 (goal_id, owner, data.title, data.outcome, now, start.isoformat(), data.deadline.isoformat(), user['timezone'])),
+            ]
+            for position, action in enumerate(data.actions):
+                target = action.target or format_decimal(Decimal(action.per_occurrence) * len(action.dates))
+                statements.append(
+                    ('INSERT INTO actions(id,goal_id,owner_id,title,unit,target,level,weekdays,position,per_occurrence,schedule_dates,cycle,target_is_derived) '
+                     'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                     (str(uuid4()), goal_id, owner, action.title, action.unit, target, action.level,
+                      encoded(action.weekdays), position, action.per_occurrence,
+                      encoded(sorted(day.isoformat() for day in action.dates)), action.cycle, action.target is None)))
+            statements.extend([
+                ('INSERT INTO habit_quantity_versions(action_id,effective_from,quantity,created_at) '
+                 'SELECT id,?,per_occurrence,? FROM actions WHERE goal_id=?', (start.isoformat(), now, goal_id)),
+                ('UPDATE users SET hatched_at=COALESCE(hatched_at,?) WHERE id=?', (now, owner)),
+            ])
+            execute_batch(c, statements)
+            result = self._load_goals(c, owner, goal_id=goal_id, user=user)[0]
+            self._remember(c, owner, 'goal:create', data.request_id, fingerprint, result, at_commit=True)
             return result  # 交易完成後才回傳成功。
 
-    def _goal(self, c, goal_id, owner):  # 擴充既有目標與精確累計。
-        goal = self._goal_base(c, goal_id, owner)  # 保留既有貢獻、佐證與識別碼。
-        user = self._owned_user(c, owner)  # 提供未設定舊目標的時區。
-        goal['status'] = self._goal_status(goal, user)  # 公開統一生命週期。
-        goal['today'] = self._goal_today(user, goal).isoformat()  # 前端編輯依原目標時區而非後來的帳號時區。
-        for action in goal['actions']:
+    def _goal(self, c, goal_id, owner):
+        goals = self._load_goals(c, owner, goal_id=goal_id)
+        require(bool(goals), 404, 'not_found', '找不到可存取的資料。')
+        return goals[0]
+
+    def _load_goals(self, c, owner, *, goal_id=None, user=None):
+        """同一快照批次讀取目標關聯，保留歷史排序及精確十進位。"""
+        params = (owner, goal_id) if goal_id is not None else (owner,)
+        goal_filter = ' AND g.id=?' if goal_id is not None else ''
+        action_filter = ' AND a.goal_id=?' if goal_id is not None else ''
+        pending_filter = ' AND p.goal_id=?' if goal_id is not None else ''
+        child_filter = ' AND goal_id=?' if goal_id is not None else ''
+        statements = [
+            ('SELECT g.* FROM goals g WHERE g.owner_id=?' + goal_filter + ' ORDER BY g.created_at,g.id', params),
+            ('SELECT a.* FROM actions a WHERE a.owner_id=?' + action_filter + ' ORDER BY a.position', params),
+            ('SELECT k.action_id,k.quantity FROM contributions k JOIN actions a ON a.id=k.action_id '
+             'WHERE k.owner_id=?' + action_filter, params),
+            ('SELECT goal_id,id,filename,mime,size,created_at FROM evidence WHERE owner_id=?'
+             + child_filter + ' ORDER BY created_at,id', params),
+            ('SELECT v.action_id,v.effective_from,v.quantity,v.created_at FROM habit_quantity_versions v '
+             'JOIN actions a ON a.id=v.action_id WHERE a.owner_id=?' + action_filter + ' ORDER BY v.effective_from', params),
+            ('SELECT p.*,e.occurred_at,e.summary,a.title,a.unit FROM pending_contributions p '
+             'JOIN experiences e ON e.id=p.experience_id JOIN actions a ON a.id=p.action_id '
+             'WHERE p.owner_id=?' + pending_filter + ' ORDER BY e.occurred_at,p.id', params),
+            ('SELECT goal_id,id,decision,reflection,created_at,previous_state,new_state FROM goal_reviews WHERE owner_id=?'
+             + child_filter + ' ORDER BY created_at,' + self.db.audit_column('goal_reviews'), params),
+        ]
+        if user is None:
+            statements.append(('SELECT * FROM users WHERE id=?', (owner,)))
+        goals, actions, contributions, evidence, versions, pending, reviews, *users = execute_batch(c, statements)
+        result = [dict(row) for row in goals]
+        if not result:
+            return result
+        if user is None:
+            user = users[0].fetchone()
+            require(user is not None, 401, 'session_required', '使用者不存在。')
+
+        progress = defaultdict(Decimal)
+        for row in contributions:
+            progress[row['action_id']] += Decimal(row['quantity'])
+        versions_by_action = defaultdict(list)
+        for row in versions:
+            data = dict(row)
+            versions_by_action[data.pop('action_id')].append(data)
+
+        by_id = {goal['id']: goal for goal in result}
+        for goal in result:
+            goal.update(actions=[], evidence=[], pending_contributions=[], reviews=[])
+            goal['status'] = self._goal_status(goal, user)
+            goal['today'] = self._goal_today(user, goal).isoformat()
+            goal['allowed_actions'] = ['record', 'complete', 'end', 'schedule'] if goal['status'] == 'active' else ['record', 'complete', 'extend', 'end'] if goal['status'] == 'awaiting_review' else ['setup', 'complete', 'end'] if goal['status'] == 'needs_setup' else []
+        for row in actions:
+            action = dict(row)
+            goal = by_id.get(action['goal_id'])
+            if goal is None:
+                continue
+            action['weekdays'] = json.loads(action['weekdays'])
             action['dates'] = json.loads(action['schedule_dates']) if action['schedule_dates'] is not None else None
-            action['quantity_versions'] = [dict(row) for row in c.execute('SELECT effective_from,quantity,created_at FROM habit_quantity_versions WHERE action_id=? ORDER BY effective_from', (action['id'],))]
+            action['progress'] = format_decimal(progress[action['id']])
+            action['quantity_versions'] = versions_by_action[action['id']]
             action['per_occurrence'] = planned_quantity(action['quantity_versions'], goal['today'])
-        goal['pending_contributions'] = [dict(row) for row in c.execute('SELECT p.*,e.occurred_at,e.summary,a.title,a.unit FROM pending_contributions p JOIN experiences e ON e.id=p.experience_id JOIN actions a ON a.id=p.action_id WHERE p.owner_id=? AND p.goal_id=? ORDER BY e.occurred_at,p.id', (owner, goal_id))]  # 保留支持採計的真實來源。
-        goal['reviews'] = [dict(row) for row in c.execute('SELECT id,decision,reflection,created_at,previous_state,new_state FROM goal_reviews WHERE owner_id=? AND goal_id=? ORDER BY created_at,' + self.db.audit_column('goal_reviews'), (owner, goal_id))]  # PG 以 identity 取代 rowid。
-        goal['allowed_actions'] = ['record', 'complete', 'end', 'schedule'] if goal['status'] == 'active' else ['record', 'complete', 'extend', 'end'] if goal['status'] == 'awaiting_review' else ['setup', 'complete', 'end'] if goal['status'] == 'needs_setup' else []  # 前後端使用同一行為來源。
-        return goal  # 不因讀取而改狀態或資料。
+            goal['actions'].append(action)
+        for field, rows in (('evidence', evidence), ('pending_contributions', pending), ('reviews', reviews)):
+            for row in rows:
+                data = dict(row)
+                goal = by_id.get(row['goal_id'])
+                if goal is None:
+                    continue
+                if field != 'pending_contributions':
+                    data.pop('goal_id')
+                goal[field].append(data)
+        return result
 
     def goal_dashboard(self, owner, goal_id):
         """同一唯讀快照彙整目標；正式貢獻才算投入，草稿與待採計分開。"""
@@ -79,6 +160,15 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
             zone = ZoneInfo(goal['schedule_timezone'] or user['timezone'])
             days = { (today - timedelta(days=i)).isoformat(): {} for i in range(6, -1, -1) }
             confirmed_today = set()
+            monday = (today - timedelta(days=today.weekday())).isoformat()
+            sunday = (today + timedelta(days=6-today.weekday())).isoformat()
+            # 同一個習慣、日期只算一次，且須落在本週實際安排。
+            weekly_confirmed = set()
+            weekly_schedule = {
+                (action['id'], day)
+                for action in goal['actions'] if action['cycle'] == 'week'
+                for day in action['dates'] or [] if monday <= day <= sunday
+            }
             first = datetime.combine(today-timedelta(days=6), datetime.min.time(), zone).isoformat()
             last = datetime.combine(today+timedelta(days=1), datetime.min.time(), zone).isoformat()
             # 以 experience_id 去重，不把一段經歷的多個習慣貢獻算成多段故事。
@@ -88,6 +178,9 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
                 day = datetime.fromisoformat(row['occurred_at']).astimezone(zone).date().isoformat()
                 if day in days:
                     days[day][row['id']] = {key: row[key] for key in ('id','summary','raw_text','occurred_at')}
+                slot = (row['action_id'], day)
+                if slot in weekly_schedule:
+                    weekly_confirmed.add(slot)
                 if day == goal['today']:
                     confirmed_today.add(row['action_id'])
             in_period = bool(goal['start_date'] and goal['deadline'] and goal['start_date'] <= goal['today'] <= goal['deadline'])
@@ -97,7 +190,8 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
                 habits.append({'actionId':action['id'], 'title':action['title'], 'unit':action['unit'], 'progress':action['progress'], 'target':action['target'], 'plannedToday':planned, 'plannedQuantityToday':planned_quantity(action['quantity_versions'], goal['today']) if planned else None, 'confirmedToday':action['id'] in confirmed_today, 'scheduledDayCount':len(action['dates']) if action['dates'] is not None else None, 'nextScheduledDate':next((day for day in sorted(action['dates'] or []) if day>=goal['today']),None) if goal['status']=='active' else None, 'scheduleDates':action['dates'], 'quantityVersions':action['quantity_versions']})
             tasks = [dict(r) for r in c.execute('SELECT t.* FROM tasks t JOIN experiences e ON e.id=t.experience_id AND e.owner_id=t.owner_id WHERE t.owner_id=? AND e.goal_id=? AND NOT t.done ORDER BY t.id', (owner, goal_id))]
             drafts = [dict(r) for r in c.execute("SELECT id,raw_text,updated_at FROM drafts WHERE owner_id=? AND goal_id=? AND status='draft' ORDER BY updated_at DESC,id", (owner, goal_id))]
-            return {'goal':{k:goal[k] for k in ('id','title','outcome','status','start_date','deadline','revision')}, 'goalId':goal_id, 'today':goal['today'], 'timezone':str(zone), 'updatedAt':self.now().isoformat(), 'habits':habits, 'openTasks':tasks, 'drafts':drafts, 'unconfirmedDraftCount':len(drafts), 'pendingContributions':[p for p in goal['pending_contributions'] if p['status']=='pending'], 'trend':{'status':'available','days':[{'date':day,'confirmedExperienceCount':len(rows),'experiences':sorted(rows.values(),key=lambda r:(r['occurred_at'],r['id']))} for day,rows in days.items()]}}
+            weekly_tasks = {'confirmed': len(weekly_confirmed), 'scheduled': len(weekly_schedule)}
+            return {'weeklyTasks': weekly_tasks if any(a['cycle'] == 'week' for a in goal['actions']) else None, 'goal':{k:goal[k] for k in ('id','title','outcome','status','start_date','deadline','revision')}, 'goalId':goal_id, 'today':goal['today'], 'timezone':str(zone), 'updatedAt':self.now().isoformat(), 'habits':habits, 'openTasks':tasks, 'drafts':drafts, 'unconfirmedDraftCount':len(drafts), 'pendingContributions':[p for p in goal['pending_contributions'] if p['status']=='pending'], 'trend':{'status':'available','days':[{'date':day,'confirmedExperienceCount':len(rows),'experiences':sorted(rows.values(),key=lambda r:(r['occurred_at'],r['id']))} for day,rows in days.items()]}}
 
     def calendar(self, owner, goal_id, start=None, end=None):  # 用實際日期取代固定 28 日。
         with self.db.connect() as c:  # 使用同一讀取快照。
@@ -119,22 +213,26 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
                                'planned_quantities': {a['id']: planned_quantity(a['quantity_versions'], day.isoformat()) for a in goal['actions'] if a['id'] in action_ids}})
             return result  # 回傳同一目標的實際安排。
 
-    def _save_goal_contributions(self, c, owner, goal_id, experience_id, occurred_at, items):  # 經歷與目標進度分開決定。
-        if not items: return  # 無貢獻經歷仍可保存。
-        goal = self._goal(c, goal_id, owner)  # 交易內重新判定到期。
-        require(goal['status'] not in {'completed', 'ended'}, 409, 'policy_required', '這次挑戰已收藏；可移除貢獻後保存經歷。')  # 歷史不再改正式投入。
-        pending = goal['status'] in {'awaiting_review', 'needs_setup'}  # 不把到期後的活動默默累計。
+    def _goal_contribution_writes(self, user, goal, experience_id, occurred_at, items):  # 經歷與目標進度分開決定。
+        if not items:
+            return []  # 無貢獻經歷仍可保存。
+        owner, goal_id = user['id'], goal['id']
+        status = self._goal_status(dict(goal), user)  # 已在持有 owner 鎖時核對，不重讀與採計無關的關聯資料。
+        require(status not in {'completed', 'ended'}, 409, 'policy_required', '這次挑戰已收藏；可移除貢獻後保存經歷。')  # 歷史不再改正式投入。
+        pending = status in {'awaiting_review', 'needs_setup'}  # 不把到期後的活動默默累計。
         if not pending:
             # 只限制立即採計；到期或舊目標仍可保存為待處理，不猜測缺失的期間。
             require(bool(goal['start_date'] and goal['deadline'] and goal['schedule_timezone']), 409, 'goal_setup_required', '請先補齊目標期間與時區，或移除貢獻後保存經歷。')
             occurred = datetime.fromisoformat(occurred_at).astimezone(ZoneInfo(goal['schedule_timezone'])).date().isoformat()
             require(goal['start_date'] <= occurred <= goal['deadline'], 422, 'contribution_out_of_range', '這段經歷不在目標挑戰期間；請移除貢獻後保存經歷。')
-        for item in items:  # 每項貢獻保留穩定來源。
-            if pending:  # 先保存待處理，經歷照常確認。
-                c.execute('INSERT INTO pending_contributions(id,owner_id,goal_id,experience_id,action_id,quantity) VALUES (?,?,?,?,?,?)', (str(uuid4()), owner, goal_id, experience_id, item.action_id, item.quantity))  # 此處不發獎。
-            else:  # 進行中沿用原本貢獻交易。
-                c.execute('INSERT INTO contributions VALUES (?,?,?,?,?)', (str(uuid4()), owner, experience_id, item.action_id, item.quantity))  # 實際投入由使用者確認。
-        c.execute('UPDATE goals SET revision=revision+1 WHERE id=? AND owner_id=?', (goal_id, owner))  # 防止回顧頁忽略新保存資料。
+        if pending:
+            statements = [('INSERT INTO pending_contributions(id,owner_id,goal_id,experience_id,action_id,quantity) VALUES (?,?,?,?,?,?)',
+                           (str(uuid4()), owner, goal_id, experience_id, item.action_id, item.quantity)) for item in items]
+        else:
+            statements = [('INSERT INTO contributions VALUES (?,?,?,?,?)',
+                           (str(uuid4()), owner, experience_id, item.action_id, item.quantity)) for item in items]
+        statements.append(('UPDATE goals SET revision=revision+1 WHERE id=? AND owner_id=?', (goal_id, owner)))
+        return statements
 
     def review_goal(self, owner, goal_id, data):  # 設定舊目標、調整安排、延長或結束。
         with self.db.connect(write=True, owner=owner) as c:  # 與版本、歷史及去重一起提交。

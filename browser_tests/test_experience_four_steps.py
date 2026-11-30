@@ -1,10 +1,9 @@
 """隔離 Chromium 四步與人物複用；沒有呼叫真實模型。"""
-from test_journey import set_occurred
 from pathlib import Path
 from uuid import uuid4
 import pytest
 from playwright.sync_api import expect
-from test_journey import BASE, page, onboarding
+from test_journey import BASE, onboarding, page, server_day, server_time, set_occurred
 
 ART = Path(__file__).parents[1] / 'docs/integration/2026-11-11/screenshots/four-step-regression'
 
@@ -16,7 +15,7 @@ def setup(page, registered=True):
         r=page.request.post(BASE+'/api/auth/claim',headers={'X-CSRF-Token':me['csrf_token']},data={'username':'flow_'+uuid4().hex[:12],'password':'synthetic-flow-password-2026'})
         assert r.ok, r.text()
         me=r.json();page.reload()
-        expect(page.locator('#world-relationships')).to_be_visible()
+        expect(page.locator('.today-habits')).to_be_visible()
     return {'X-CSRF-Token':me['csrf_token']}
 
 
@@ -49,8 +48,8 @@ def test_pending_four_steps_and_choices(page,width):
     page.goto(BASE+'/#record')
     expect(page.locator('#experience-step-title')).to_have_text('記錄這一刻。')
     page.locator('#raw-text').fill('今天與小安一起讀書，也提到人物甲。')
-    # 合成服務固定時鐘；不使用瀏覽器實際今日，仍保留後端禁止未來經歷的規則。
-    set_occurred(page,'2026-10-27T12:00')
+    # 以服務端日期挑選已發生的經歷，避免瀏覽器時區影響未來時間驗證。
+    set_occurred(page,server_day(page, -1) + 'T12:00')
     shot(page,f'{width}-step1.png')
     page.get_by_role('button',name='下一步',exact=True).click()
     expect(page.locator('#experience-step-title')).to_have_text('目標活動數量')
@@ -81,6 +80,8 @@ def test_pending_four_steps_and_choices(page,width):
     original=completed.value
     repeated=page.request.post(original.url,headers=headers,data=original.request.post_data_json)
     assert repeated.status==201 and repeated.json()==original.json()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     data=page.request.get(BASE+'/api/state').json()
     assert len(data['people'])==3 and len(data['experiences'])==1 and len(data['rewards']['events'])==1
@@ -98,8 +99,8 @@ def test_guest_diary_and_failure_preserves_input(page):
     page.goto(BASE+'/#record')
     expect(page.locator('#media-panel')).to_have_count(0)
     page.locator('#raw-text').fill('今天獨自散步。')
-    # 合成服務固定時鐘；不使用瀏覽器實際今日，仍保留後端禁止未來經歷的規則。
-    set_occurred(page,'2026-10-27T12:00')
+    # 以服務端日期挑選已發生的經歷，避免瀏覽器時區影響未來時間驗證。
+    set_occurred(page,server_day(page, -1) + 'T12:00')
     page.get_by_role('button',name='下一步',exact=True).click()
     page.locator('[name=goal_id]').select_option('')
     page.get_by_role('button',name='下一步',exact=True).click()
@@ -111,6 +112,8 @@ def test_guest_diary_and_failure_preserves_input(page):
     expect(page.locator('#summary')).to_have_value('今天獨自散步。')
     page.unroute('**/api/drafts/*/confirm')
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     assert page.request.get(BASE+'/api/connections?involvement=legacy').json()['total']==0
 
@@ -119,8 +122,8 @@ def test_cancel_pending_person_leaves_no_orphan(page):
     setup(page)
     page.goto(BASE+'/#record')
     page.locator('#raw-text').fill('還未決定是否保存的經歷。')
-    # 合成服務固定時鐘；不使用瀏覽器實際今日，仍保留後端禁止未來經歷的規則。
-    set_occurred(page,'2026-10-27T12:00')
+    # 以服務端日期挑選已發生的經歷，避免瀏覽器時區影響未來時間驗證。
+    set_occurred(page,server_day(page, -1) + 'T12:00')
     page.get_by_role('button',name='下一步',exact=True).click()
     page.get_by_role('button',name='下一步',exact=True).click()
     page.get_by_role('button',name='＋ 新增人物',exact=True).click()
@@ -134,7 +137,7 @@ def test_cancel_pending_person_leaves_no_orphan(page):
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     expect(page.locator('#nav')).to_be_visible()
     page.locator('#nav').get_by_role('link',name='世界',exact=True).click()
-    expect(page.locator('#world-relationships')).to_be_visible()
+    expect(page.locator('.today-habits')).to_be_visible()
     state=page.request.get(BASE+'/api/state').json()
     assert not state['people'] and not state['experiences'] and not state['drafts']
 
@@ -147,8 +150,8 @@ def test_goal_quantity_and_media_survive_steps(page):
     goal=before['goals'][0];action=goal['actions'][0]
     page.goto(BASE+'/#record')
     page.locator('#raw-text').fill('完成半小時練習，附上合成圖片。')
-    # 合成服務固定時鐘；不使用瀏覽器實際今日，仍保留後端禁止未來經歷的規則。
-    set_occurred(page,'2026-10-27T12:00')
+    # 以服務端日期挑選已發生的經歷，避免瀏覽器時區影響未來時間驗證。
+    set_occurred(page,server_time(page))
     page.get_by_role('tab',name='拍照／影像',exact=True).click()
     page.locator('[data-media-file=image]').set_input_files({'name':'synthetic.png','mimeType':'image/png','buffer':PNG})
     expect(page.locator('.media-item')).to_have_count(1)
@@ -166,6 +169,8 @@ def test_goal_quantity_and_media_survive_steps(page):
     expect(page.locator('#review-form')).to_be_visible()
     expect(page.locator('[name="quantity-'+action['id']+'"]')).to_have_value('0.5')
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    page.locator('#nav').get_by_role('link', name='紀錄', exact=True).click()
     expect(page.get_by_role('heading',name='收藏每一段真實。')).to_be_visible()
     result=page.request.get(BASE+'/api/state').json()
     assert result['goals'][0]['actions'][0]['progress']=='0.5'

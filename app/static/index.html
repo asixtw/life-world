@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="/static/relationships.css"> <!-- 載入共用或人物流程樣式 -->
   <link rel="stylesheet" href="/static/connections.css"> <!-- 載入故事探索與底部來源抽屜樣式 -->
   <link rel="stylesheet" href="/static/goals.css"> <!-- 載入單一挑戰與日期編輯樣式。 -->
+  <link rel="stylesheet" href="/static/product-guide.css">
   <script src="/static/person_details.js" defer></script>
   <script src="/static/persons.js" defer></script>
   <script src="/static/relationships.js" defer></script> <!-- 延後執行，先載入人物模組再啟動 App -->
@@ -27,6 +28,8 @@
   <script src="/static/schedule-bridge.js" defer></script>
   <script src="/static/home-habits.js" defer></script>
   <script src="/static/dashboard.js" defer></script>
+  <script src="/static/onboarding-model.js" defer></script>
+  <script src="/static/onboarding.js" defer></script>
   <script src="/static/goals.js" defer></script> <!-- 載入習慣設定與人工回顧模組。 -->
   <link rel="stylesheet" href="/static/media.css">
   <script src="/static/media.js" defer></script>
@@ -42,6 +45,11 @@
   <script src="/static/experience_quantity.js" defer></script>
   <script src="/static/experience_moment.js" defer></script>
   <script src="/static/experience.js" defer></script>
+  <script src="/static/today.js" defer></script>
+  <script src="/static/celebrate.js" defer></script>
+  <script src="/static/onboarding-metrics.js" defer></script>
+  <script src="/static/intro-preference.js" defer></script>
+  <script src="/static/product-guide.js" defer></script>
   <script src="/static/app.js" defer></script> <!-- 先載入各模組再啟動 App。 -->
   <link rel="stylesheet" href="/static/birth.css">
   <link rel="stylesheet" href="/static/softlife.css"> <!-- 僅接入視覺主題，保留 PR26 的路由、表單及資料行為。 -->
@@ -49,22 +57,52 @@
   <script src="/static/pwa-install-model.js" defer></script>
   <script src="/static/pwa-install.js" defer></script>
   <link rel="stylesheet" href="/static/app-shell.css">
+  <link rel="stylesheet" href="/static/today.css">
 </head> <!-- 結束此頁面結構區塊 -->
 <body class="app-booting"> <!-- 建立頁面結構容器 -->
+  <span id="birth" hidden></span> <!-- 直接開啟誕生連結時，載入期間也隱藏工具列。 -->
   <div class="app-shell"> <!-- 包住桌面側欄與主內容的應用程式外殼 -->
     <aside class="sidebar"> <!-- 桌面側欄，手機改為底部主導覽 -->
       <a href="#world" class="brand" aria-label="Life World 首頁"><span class="brand-symbol">✳</span><span>Life World<small>讓努力，有一個家。</small></span></a> <!-- 可返回世界首頁的品牌連結 -->
-      <nav id="nav" aria-label="主要導覽"></nav> <!-- 四主分頁導覽由前端依登入狀態產生 -->
+      <nav id="nav" aria-label="主要導覽"></nav> <!-- 主分頁導覽由前端依登入狀態產生 -->
       <div class="sidebar-bottom"><span class="status-dot"></span> Life World 測試版<span>你的世界，從真實的一小步開始。</span></div> <!-- 顯示不依賴部署位置的測試版標籤 -->
     </aside> <!-- 結束此頁面結構區塊 -->
     <main> <!-- 宣告頁面主要內容區域 -->
-      <header class="topbar"><span class="breadcrumb">我的小小宇宙 <span>／</span> <b id="page-label">歡迎</b></span><details id="audio-preferences"><summary>聲音設定</summary></details><details class="intro-menu"><summary>關於</summary><button type="button" data-pwa-open>加到主畫面</button></details><span id="public-account-code" hidden aria-hidden="true"></span><button id="account-button" class="avatar" data-action="account" aria-label="帳號設定">○</button></header> <!-- 顯示頁面路徑與帳號設定入口 -->
+      <header class="topbar">
+        <span class="breadcrumb">我的小小宇宙 <span>／</span> <b id="page-label">歡迎</b></span>
+        <button type="button" id="sound-toggle" aria-label="開啟音效" aria-pressed="false" title="音效關閉">🔇</button>
+        <button type="button" id="topbar-more" aria-label="更多選項" aria-expanded="false" aria-controls="topbar-options">⋯</button>
+        <div id="topbar-options">
+          <details id="audio-preferences"><summary>聲音設定</summary></details>
+          <button type="button" class="guide-mobile" data-user-guide>使用指南</button>
+          <details class="intro-menu"><summary>關於</summary><div class="intro-panel"><button type="button" data-guide-open="intro">認識 Life World</button><button type="button" data-guide-open="tutorial">使用教學</button><button type="button" class="guide-desktop" data-user-guide>使用指南</button><button type="button" data-pwa-open>加到主畫面</button><p id="about-google">Google 登入尚未啟用。可先以訪客操作；既有帳號入口供授權測試帳號使用，尚未完成跨裝置 Google 恢復驗收。</p><p>資料儲存於目前連線的服務。訪客尚無帳號恢復保障；請用虛構內容測試。</p></div></details>
+        </div>
+        <span id="public-account-code" hidden aria-hidden="true"></span>
+        <button id="account-button" class="avatar" data-action="account" aria-label="帳號設定">○</button>
+      </header>
       <div id="notice" role="status" aria-live="polite"></div> <!-- 以無障礙即時區域顯示錯誤與狀態 -->
       <div id="app-loading" role="status" aria-live="polite" hidden>正在載入，請稍候…</div> <!-- 較慢切頁保留可理解回饋 -->
       <div id="app" class="content" aria-busy="true"><div class="boot-skeleton" role="status"><p>正在打開你的世界…</p><div class="skeleton-line" aria-hidden="true"></div><div class="skeleton-panel" aria-hidden="true"></div></div></div> <!-- 依目前路由置換的主內容容器 -->
       <footer>透過現實中的努力，打造一個屬於自己的世界。<span>你可以暫時離開，這裡永遠歡迎你回來。</span></footer> <!-- 頁尾陪伴文字與底部留白 -->
     </main> <!-- 結束此頁面結構區塊 -->
   </div> <!-- 結束此頁面結構區塊 -->
+  <dialog id="user-guide" aria-labelledby="user-guide-title">
+    <h2 id="user-guide-title">使用指南</h2>
+    <ol>
+      <li>設定一個目標與三個小習慣。</li>
+      <li>每天一鍵打卡，也可以自由記錄其他進度。</li>
+      <li>親自確認紀錄，更新進度並陪 Lumi 一起成長。</li>
+    </ol>
+    <ul>
+      <li><strong>世界</strong>　查看今日習慣並打卡</li>
+      <li><strong>目標</strong>　查看進度與調整安排</li>
+      <li><strong>紀錄</strong>　回顧經歷與草稿</li>
+      <li><strong>關係</strong>　回顧交會與人物收藏</li>
+    </ul>
+    <button type="button" class="secondary" data-user-guide-close>關閉</button>
+  </dialog>
+  <dialog id="quick-confirm" aria-labelledby="quick-confirm-title"></dialog>
+  <dialog id="celebration" aria-labelledby="celebration-title"></dialog>
   <dialog id="account-dialog" aria-labelledby="account-heading"><div id="account-content"></div><button class="text-button close-dialog" data-action="close-account">關閉</button></dialog> <!-- 帳號與人物編輯共用的原生模態對話框 -->
   <dialog id="source-dialog" aria-label="查看故事來源"><button type="button" class="text-button source-close" data-cx="close-source">關閉來源</button><div id="source-content"></div><p id="source-error" role="alert"></p></dialog> <!-- 來源不覆蓋帳號表單，保留原故事位置 -->
   <dialog id="experience-person-preview" aria-labelledby="experience-preview-title"><div class="experience-preview-shell"><div class="experience-preview-head"><h2 id="experience-preview-title" tabindex="-1"></h2><button type="button" class="text-button" data-experience-preview-close aria-label="關閉人物預覽">關閉</button></div><div class="experience-preview-body" tabindex="0" aria-label="人物預覽內容"></div><div class="experience-preview-footer"><button type="button" class="primary" data-experience-preview-close>完成檢視</button></div></div></dialog>

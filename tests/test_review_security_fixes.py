@@ -38,7 +38,7 @@ def test_media_respects_owner_and_global_call_quota(prepared):
  with pytest.raises(Exception) as e:r.generate(me['owner_id'],'media',{'kind':'image'})
  assert e.value.code=='ai_quota_reached'
 
-def test_simulation_does_not_send_withdrawn_story(prepared):
+def test_simulation_does_not_send_withdrawn_story(prepared, enable_person_simulation):
  app,c,me,g,r,p=prepared;app.state.ai_runtime=r
  a=c.post('/api/people',json={'name':'合成人物'}).json()['id']
  d=draft(c,g,raw_text='合成人物說喜歡登山。',contributions=[],story={'participants':[{'person_id':a,'interacted':True}]})
@@ -52,7 +52,7 @@ def test_simulation_does_not_send_withdrawn_story(prepared):
  out=c.post('/api/people/'+a+'/simulation',json={'consent':True,'fact_ids':[fid],'message':'合成問題'})
  assert out.status_code==422 and not p.calls, f'withdrawn source sent: HTTP {out.status_code}, provider calls={len(p.calls)}'
 
-def test_simulation_keeps_a_fact_with_another_live_source_but_never_sends_the_withdrawn_story(prepared):
+def test_simulation_keeps_a_fact_with_another_live_source_but_never_sends_the_withdrawn_story(prepared, enable_person_simulation):
  """同一則人物資訊還有未撤回的來源時仍可模擬，但只送出可用來源；撤回的故事不出現在模型輸入與回應。"""
  app,c,me,g,r,p=prepared;app.state.ai_runtime=r
  a=c.post('/api/people',json={'name':'合成人物'}).json()['id']

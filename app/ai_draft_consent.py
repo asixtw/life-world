@@ -1,4 +1,4 @@
-"""草稿摘要的明確、可撤回授權；沿用data_consents，不涵蓋背景AI/媒體/人物劇場。"""
+"""草稿摘要的明確、可撤回授權；沿用data_consents，不涵蓋背景AI/媒體/真人模擬。"""
 import hashlib,json
 from uuid import uuid4
 from .errors import require
@@ -39,7 +39,7 @@ class DraftAIConsent:
         self.runtime().authorize(owner);policy=self._policy()
         with self.service.db.connect() as c:
             permission=self._permission(c);row=self._row(c,owner) if permission else None
-        return {**policy,'available':self.runtime().enabled and permission,'can_revoke':permission,'granted':self._matching(row,policy),'has_consent':row is not None if permission else None,'consent_status':'unavailable' if not permission else 'granted' if self._matching(row,policy) else 'not_granted','consent_id':row['id'] if row else None,'reason':None if self.runtime().enabled and permission else 'consent_permission_missing' if not permission else 'ai_not_configured','notice':'只在主動選用時傳送本篇草稿原文以整理摘要、後續任務與原文明示人物資訊候選；不涵蓋背景AI、媒體或人物劇場。結果仍需人工確認。撤回不會取消已送出的請求。'}
+        return {**policy,'available':self.runtime().enabled and permission,'can_revoke':permission,'granted':self._matching(row,policy),'has_consent':row is not None if permission else None,'consent_status':'unavailable' if not permission else 'granted' if self._matching(row,policy) else 'not_granted','consent_id':row['id'] if row else None,'reason':None if self.runtime().enabled and permission else 'consent_permission_missing' if not permission else 'ai_not_configured','notice':'只在主動選用時傳送本篇草稿原文以整理摘要、後續任務與原文明示人物資訊候選；不涵蓋背景AI、媒體或真人模擬。結果仍需人工確認。撤回不會取消已送出的請求。'}
 
     def grant(self,owner,data):
         runtime=self.runtime();runtime.authorize(owner);policy=self._policy()

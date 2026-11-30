@@ -190,21 +190,6 @@
 .event-experience h3 {
   overflow-wrap:anywhere;
 } /* 設定同事件的原始經歷的外觀、狀態或排列 */
-.theater-modes {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px;
-} /* 設定四用途小劇場入口的外觀、狀態或排列 */
-.theater-mode {
-  padding:20px;
-} /* 設定小劇場用途卡片的外觀、狀態或排列 */
-.theater-mode b {
-  display:block; font-size:17px; margin-bottom:8px;
-} /* 設定小劇場用途卡片的外觀、狀態或排列 */
-.theater-mode span {
-  display:block; font-size:12px; color:var(--muted);
-} /* 設定小劇場用途卡片的外觀、狀態或排列 */
-.theater-mode.active {
-  border-color:#7b9868; background:#eff4e8;
-} /* 設定小劇場用途卡片的外觀、狀態或排列 */
 .candidate-row {
   border-top:1px solid var(--line); margin-top:15px; padding-top:5px;
 } /* 設定逐項人工確認候選的外觀、狀態或排列 */
@@ -281,12 +266,6 @@
   .dimension {
     padding:16px;
   } /* 設定四個人物維度的外觀、狀態或排列 */
-  .theater-mode {
-    padding:17px 13px;
-  } /* 設定小劇場用途卡片的外觀、狀態或排列 */
-  .theater-mode b {
-    font-size:16px;
-  } /* 設定小劇場用途卡片的外觀、狀態或排列 */
   .map-card {
     padding:8px;
   } /* 設定星圖容器的外觀、狀態或排列 */

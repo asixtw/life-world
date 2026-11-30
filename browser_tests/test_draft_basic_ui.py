@@ -1,17 +1,15 @@
 """真正本機UI→草稿→確認交易；不把API種入候選當成填寫流程，不呼叫外部AI。"""
-from test_journey import supplement_source
-from test_journey import set_occurred
 from pathlib import Path
 import pytest
 from playwright.sync_api import expect
-from test_journey import page,BASE
+from test_journey import BASE, page, server_day, set_occurred, supplement_source
 from test_integration_person_details import seed
 
 ART=Path(__file__).resolve().parents[1]/'docs/integration/2026-11-11/screenshots'
 
 
 def record(page):
-    page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('和小安一起閱讀，提到小明。');set_occurred(page,'2026-10-27T12:00')
+    page.goto(BASE+'/#record');page.reload();page.locator('#raw-text').fill('和小安一起閱讀，提到小明。');set_occurred(page,server_day(page, -1) + 'T12:00')
     page.locator('[data-experience-next]').click();page.locator('#goal-id').select_option('');page.locator('[data-experience-next]').click()
 
 
@@ -54,7 +52,9 @@ def test_basic_fields_two_people_save_reload_preview_confirm(page,width):
         page.locator('.experience-preview-body').evaluate('(node)=>node.scrollTop=0')
         page.screenshot(path=str(ART/f'{width}-basic-preview-{count}.png'))
         page.get_by_role('button',name='完成檢視',exact=True).click()
-    page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     a=page.request.get(BASE+'/api/people/'+person['id']+'/details').json();assert a['birthday']['birth_month']==4 and a['birthday']['birth_year'] is None
     assert a['employments'][0]['company_name']=='組織甲'
     state=page.request.get(BASE+'/api/state').json();new=next(p for p in state['people'] if p['name']=='小明')
@@ -93,7 +93,9 @@ def test_existing_job_diff_failure_retry_and_version_conflict(page):
     page.locator('[data-experience-preview="existing:'+person['id']+'"]').click();expect(page.locator('[data-basic-prior]')).to_contain_text('版本已變更')
     expect(page.locator('[data-basic-select]')).not_to_be_checked();expect(page.locator('[data-basic-select]')).to_be_disabled()
     page.locator('[data-basic-exclude]').click();page.get_by_role('button',name='完成檢視',exact=True).click()
-    page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     assert page.request.get(BASE+'/api/people/'+person['id']+'/details').json()['employments'][0]['job_title']=='其他裝置更正'
     assert len(page.request.get(BASE+'/api/state').json()['rewards']['events'])==1
 
@@ -113,7 +115,9 @@ def test_invalid_date_cannot_be_added_and_unadded_data_is_preserved(page,month,d
     assert not page.request.get(BASE+'/api/state').json()['drafts']
     card.get_by_role('button',name='清空這次輸入',exact=True).click()
     page.locator('[data-experience-review]').click();expect(page.locator('#review-form')).to_be_visible()
-    page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     assert page.request.get(BASE+'/api/people/'+person['id']+'/details').json()['birthday'] is None
 
 
@@ -165,8 +169,10 @@ def test_two_new_people_full_basic_loop_logout_login_partial_adoption(page,width
     page.locator('[data-experience-review]').click();expect(page.locator('#review-form')).to_be_visible();draft_id=page.evaluate('state.draft.id')
     assert len(page.request.get(BASE+'/api/state').json()['people'])==1
     page.get_by_role('button',name='保存核對草稿並離開',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
-    page.locator('#account-button').click();page.get_by_role('button',name='登出',exact=True).click();expect(page.get_by_role('heading',name='把每一步，種成自己的世界。')).to_be_visible()
-    page.get_by_role('button',name='登入我的世界',exact=True).click();page.locator('#username').fill(me['username']);page.locator('#password').fill('synthetic-browser-password-2026');page.locator('#login-form button.primary').click();expect(page.locator('#world-relationships')).to_be_visible()
+    page.locator('#account-button').click();page.get_by_role('button',name='登出',exact=True).click()
+    from intro_support import dismiss_intro
+    dismiss_intro(page)
+    page.get_by_role('link', name='我已經有帳號', exact=True).click();page.locator('#username').fill(me['username']);page.locator('#password').fill('synthetic-browser-password-2026');page.locator('#login-form button.primary').click();expect(page.locator('.today-habits')).to_be_visible()
     assert page.request.get(BASE+'/api/auth/me').json()['owner_id']==me['owner_id']
     page.goto(BASE+'/#review/'+draft_id);page.reload();expect(page.locator('#review-form')).to_be_visible()
     for index,ref in enumerate(refs):
@@ -179,6 +185,7 @@ def test_two_new_people_full_basic_loop_logout_login_partial_adoption(page,width
     with page.expect_response(lambda r:'/confirm' in r.url and r.request.method=='POST') as response:page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
     assert response.value.status==201,response.value.text()
     repeated=page.request.post(response.value.url,headers={'X-CSRF-Token':page.request.get(BASE+'/api/auth/me').json()['csrf_token']},data=response.value.request.post_data_json);assert repeated.status==201 and repeated.json()==response.value.json()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
     expect(page.locator('#review-form')).to_have_count(0)
     ids=response.value.json()['created_people']
     for index,ref in enumerate(refs):
@@ -205,7 +212,9 @@ def test_raw_source_change_requires_recheck_while_manual_birthday_survives(page)
     assert not changed['employment_candidates'][0]['selected'] and changed['employment_candidates'][0]['needs_review']
     page.locator('[data-summary-source-review]').check();page.locator('[data-experience-preview]').click()
     row=page.locator('[data-basic-review-row]').nth(1);expect(row).to_contain_text('原始經歷已修改');expect(row.locator('[data-basic-select]')).not_to_be_checked();row.locator('[data-basic-select]').check();page.get_by_role('button',name='完成檢視',exact=True).click()
-    page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.locator('#story-reviewed').check();page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     details=page.request.get(BASE+'/api/people/'+person['id']+'/details').json();assert details['employments'][0]['source_kind']=='raw' and details['employments'][0]['evidence_type']=='stated_by_person' and details['employments'][0]['source_experience_id']
     pg_receipt(page,'raw_source_recheck')
 
@@ -219,7 +228,9 @@ def test_unknown_confirm_result_retries_without_duplicate_rows(page):
     page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#notice')).to_contain_text('無法連線')
     state=page.request.get(BASE+'/api/state').json();assert len(state['experiences'])==len(state['rewards']['events'])==1
     page.unroute('**/api/drafts/*/confirm',lose_response)
-    page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     details=page.request.get(BASE+'/api/people/'+person['id']+'/details').json();assert len(details['birthday_history'])==1
     assert len(page.request.get(BASE+'/api/state').json()['rewards']['events'])==1
     pg_receipt(page,'lost_confirm_response_retry')
@@ -240,7 +251,9 @@ def test_draft_save_503_then_lost_timeout_response_preserves_and_recovers_once(p
     page.locator('[data-experience-review]').click();expect(page.locator('#review-form')).to_be_visible()
     assert len(page.request.get(BASE+'/api/state').json()['drafts'])==1
     page.locator('[data-experience-preview]').click();page.locator('[data-basic-select]').check();page.get_by_role('button',name='完成檢視',exact=True).click();page.locator('#story-reviewed').check()
-    page.get_by_role('button',name='我已核對，確認保存',exact=True).click();expect(page.locator('#review-form')).to_have_count(0)
+    page.get_by_role('button',name='我已核對，確認保存',exact=True).click()
+    page.locator('#celebration').get_by_role('button', name='繼續', exact=True).click()
+    expect(page.locator('#review-form')).to_have_count(0)
     assert len(page.request.get(BASE+'/api/people/'+person['id']+'/details').json()['birthday_history'])==1
     pg_receipt(page,'draft_save_503_timeout_recovery')
 
