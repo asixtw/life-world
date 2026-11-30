@@ -262,3 +262,8 @@ Jerry 確認環境規則：本機連 Cloud SQL `life_world_e2e`，Cloud Run 連 
 ## 2026-11-12 · web 自動發布允許公開存取
 
 合併 `2bcf3ff` 後 web 建置 `ad6c953a` 在發布步驟被擋：`lw-web-main` 在 11-05 依免費網址教學改成公開存取，而 `release.py` 要求必須驗證。web 程式在那之後沒有修改，線上已是最新版。Jerry 確認保留公開：`release.py` 對 web 不再阻擋，API 仍必須驗證。
+
+## 2026-11-29 · 遠端 PostgreSQL（Neon）冷啟動連線重試
+
+程式改為在遠端 TCP 連線時預設等待 20 秒、最多嘗試 4 次，讓 Neon Free 從零喚醒時有機會連上；本機與既有 Cloud SQL connector 仍是 5 秒、1 次。可用 `LIFEWORLD_DB_CONNECT_TIMEOUT`、`LIFEWORLD_DB_CONNECT_ATTEMPTS` 覆寫。密碼或權限錯誤不會重試。TLS 對遠端主機仍預設開啟（`LIFEWORLD_PG_TLS=auto`）。本分支未推送、未部署、未改 GCP。App 連 Neon 必須用直連端點，不可用 `-pooler`（連線會設定 search_path，寫入還使用 session advisory lock）。Schema 011 四表仍未在真實 alpha 套用，遷移不得一併執行。
+

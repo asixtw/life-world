@@ -27,3 +27,4 @@ test-results/
 .test-runs/
 .local-pg/
 .step10-tests/
+.neon

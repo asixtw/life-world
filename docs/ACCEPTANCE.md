@@ -216,3 +216,8 @@ NOT RUN：Cloud Build、Cloud Run 部署、真實 alpha 的 011 與權限套用�
 ## 2026-11-12 · web 發布允許公開存取
 
 `deploy/tests/test_release.py`：32 OK（新增 web 公開仍可發布、API 公開在部署前拒絕；修改前 web 那一項錯誤）。`tests/test_api_build_config.py`＋`deploy/tests/test_web_main.py`：14 passed。唯讀預檢 api、web 都是 `PREFLIGHT_OK`。NOT RUN：經 main 觸發的 web 實際發布。
+
+## 2026-11-29 · Neon 冷啟動連線重試（本機測試）
+
+`tests/test_postgres_adapter.py` 新增：遠端 TCP 預設 20 秒／4 次、本機維持 5 秒／1 次、環境變數可覆寫、逾時會重試、密碼錯誤不重試。實作前先寫失敗測試。NOT RUN：真實 Neon 專案、Cloud Run 改連線、推送或部署。
+
