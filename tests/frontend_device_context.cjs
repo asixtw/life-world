@@ -50,3 +50,17 @@ test('獨立模式接受 iOS navigator.standalone 與 display-mode', () => {
   }).standalone, true);
   assert.equal(detect({standalone: false}, () => ({matches: false})).standalone, false);
 });
+
+for (const [name, hints, isPhone] of [
+  ['iPhone', {userAgent: iphone}, true],
+  ['Android 手機', {userAgent: android + ' Mobile Safari/537.36'}, true],
+  ['Android 手機 UA-CH', {userAgentData: {platform: 'Android', mobile: true}}, true],
+  ['桌機', {userAgent: mac}, false],
+  ['iPad', {userAgent: 'Mozilla/5.0 (iPad) Mobile Safari/604.1'}, false],
+  ['iPad 桌面版 UA', {userAgent: mac, maxTouchPoints: 5}, false],
+  ['Android 平板', {userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Safari/537.36'}, false],
+]) {
+  test(`鍵盤語音提示的手機判定：${name}`, () => {
+    assert.equal(detect(hints).isPhone, isPhone);
+  });
+}

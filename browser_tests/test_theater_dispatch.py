@@ -1,21 +1,31 @@
-"""共用派送鎖與正式劇場模組契約；模型為明示替身，不算真模型驗收。"""
-from pathlib import Path
-from playwright.sync_api import sync_playwright,expect
+"""驗證舊劇場連結使用私人筆記，並沿用共用表單提交鎖。"""
+from playwright.sync_api import expect
+from test_integration_person_details import seed
+from test_journey import BASE, page
 
 
-def test_common_locked_button_still_dispatches_one_simulation():
-    with sync_playwright() as pw:
-        browser=pw.chromium.launch();page=browser.new_page();page.set_content('<main id="root"></main>')
-        page.add_script_tag(path=str(Path(__file__).resolve().parents[1]/'app/static/relationships.js'))
-        page.evaluate('''async () => {
-          window.calls=[];
-          const profile={person:{id:'synthetic-person',name:'合成人物'},facts:{interests:[{id:'synthetic-fact',status:'confirmed',value:'閱讀',sources:[{id:'synthetic-source'}]}]},interactions:[],stories:[],notes:[]};
-          PeopleUI.initialize({state:{me:{owner_id:'synthetic-owner',status:'registered'},capabilities:{ai_available:true},renderGeneration:1},esc:String,time:String,heading:(a,b)=>'<h2>'+a+'</h2>',link:(p,l)=>'<a href="#'+p+'">'+l+'</a>',button:(a,l)=>'<button type="button" data-action="'+a+'">'+l+'</button>',empty:()=>'',toast:()=>{},api:async(path,options)=>{if(path.endsWith('/overview'))return profile;calls.push({path,body:options.body});return {utterance:'合成測試候選',notice:'Fixture，非真實模型',source_experience_ids:[]};}});
-          document.querySelector('#root').innerHTML=await PeopleUI.renderTheater('synthetic-person','simulation');
-        }''')
-        page.locator('[name="simulation_facts"]').check();page.locator('#simulation-message').fill('一起閱讀嗎？')
-        # 正式共用click派送在進入模組前已鎖定按鈕；此處驗證模組接受該契約。
-        page.evaluate('''async () => {const target=document.querySelector('[data-action="theater-generate"]');target.disabled=true;await PeopleUI.handleClick(target);}''')
-        assert len(page.evaluate('calls'))==1
-        expect(page.locator('#simulation-output')).to_contain_text('合成測試候選')
-        browser.close()
+def test_legacy_theater_link_submits_one_private_note_and_never_dispatches_simulation(page):
+    person, _ = seed(page)
+    writes = []
+    page.on('request', lambda request: writes.append(request) if request.method == 'POST' else None)
+    page.goto(f"{BASE}/#theater/{person['id']}?mode=simulation")
+    page.reload()
+
+    expect(page).to_have_url(f"{BASE}/#private-notes?person={person['id']}")
+    expect(page.get_by_role('heading', name='私人筆記', exact=True)).to_be_visible()
+    expect(page.locator('[data-action="theater-generate"], [name="simulation_facts"]')).to_have_count(0)
+
+    content = '想先整理下次見面要聊的問題。'
+    page.get_by_label('筆記內容', exact=True).fill(content)
+    save = page.get_by_role('button', name='留下這段想法')
+    with page.expect_response(lambda response: response.url == BASE + '/api/notes') as saved:
+        # 在同一事件迴圈連按兩次，驗證等待儲存時共用鎖阻止重送。
+        assert save.evaluate('button => { button.click(); const locked = button.disabled; button.click(); return locked; }')
+    assert saved.value.status == 201
+    expect(save).to_be_enabled()
+    expect(page.locator('#saved-notes .note-card')).to_have_count(1)
+    expect(page.locator('#saved-notes')).to_contain_text(content)
+    assert [request.url for request in writes if '/api/notes' in request.url or '/simulation' in request.url] == [
+        BASE + '/api/notes',
+    ]
+    assert saved.value.request.post_data_json == {'content': content, 'person_id': person['id']}

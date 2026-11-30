@@ -10,6 +10,9 @@ window.LifeWorldDevice = (() => {
     const ios = /iPhone|iPad|iPod/i.test(userAgent) || /^iOS$/i.test(platform) ||
       (/Macintosh/i.test(userAgent) && maxTouchPoints > 1);
     const os = ios ? 'ios' : /Android/i.test(userAgent) || /^Android$/i.test(platform) ? 'android' : 'desktop';
+    // iPad 也可能有 Mobile UA，鍵盤提示須另外辨認手機。
+    const isPhone = os === 'ios' ? /iPhone|iPod/i.test(userAgent) :
+      os === 'android' && (userAgentData?.mobile === true || /\bMobile\b/i.test(userAgent));
     const isStandalone = standalone === true || matchMedia?.('(display-mode: standalone)')?.matches === true;
 
     const chromium = /\b(?:Chrome|HeadlessChrome|CriOS|Chromium)\b/i.test(userAgent);
@@ -26,7 +29,7 @@ window.LifeWorldDevice = (() => {
     else if (/Samsung Internet/i.test(brands)) browser = 'samsung';
     else if (chromium || /Google Chrome|Chromium/i.test(brands)) browser = 'chrome';
 
-    return {os, browser, standalone: isStandalone};
+    return {os, browser, standalone: isStandalone, isPhone};
   }
   function current() {
     return detect(window.navigator, window.matchMedia?.bind(window));

@@ -2,6 +2,7 @@
 from test_journey import supplement_source
 from test_journey import identity_time, server_day, set_occurred
 import pytest
+import json
 import os
 from pathlib import Path
 from playwright.sync_api import expect
@@ -21,6 +22,36 @@ def start(page):
         page.reload()
     expect(page.locator('#occurred-at')).to_have_value(identity_time(auth.value.json()))
     return person
+
+
+@pytest.mark.parametrize('device, user_agent, visible', [
+    ('ios', 'Mozilla/5.0 (iPhone) Version/17.6 Mobile Safari/604.1', True),
+    ('android', 'Mozilla/5.0 (Linux; Android 14) Chrome/126.0 Mobile Safari/537.36', True),
+    ('desktop', 'Mozilla/5.0 (Windows NT 10.0) Chrome/126.0 Safari/537.36', False),
+    ('tablet', 'Mozilla/5.0 (iPad) Version/17.6 Mobile Safari/604.1', False),
+], ids=['ios', 'android', 'desktop', 'tablet'])
+def test_keyboard_dictation_hint_only_in_phone_text_tab(page, device, user_agent, visible):
+    # 相同手機視口也測桌機 UA，避免提示僅依畫面寬度決定。
+    page.add_init_script(f'Object.defineProperty(navigator, "userAgent", {{value: {json.dumps(user_agent)}}})')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    start(page)
+    text_tab = page.get_by_role('tab', name='文字', exact=True)
+    expect(text_tab).to_have_attribute('aria-selected', 'true')
+    hint = page.get_by_text('點鍵盤麥克風直接說，小口誤交給 AI 整理。', exact=True)
+    textarea = page.locator('#raw-text')
+    if visible:
+        expect(hint).to_be_visible()
+        expect(textarea).to_have_accessible_description('點鍵盤麥克風直接說，小口誤交給 AI 整理。')
+        if device == 'ios' and (path := os.environ.get('LIFEWORLD_TEXT_DICTATION_SCREENSHOT')):
+            expect(hint).to_be_in_viewport()
+            page.evaluate('document.fonts.ready')
+            page.screenshot(path=path, animations='disabled')
+        page.get_by_role('tab', name='語音', exact=True).click()
+        expect(hint).to_be_hidden()
+        text_tab.click()
+        expect(hint).to_be_visible()
+    else:
+        expect(hint).to_have_count(0)
 
 
 @pytest.mark.parametrize('width',[320,390,1440])

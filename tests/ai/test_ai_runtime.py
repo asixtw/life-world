@@ -46,6 +46,35 @@ def test_experience_candidate_does_not_write_facts_or_rewards(prepared):
     after=c.get('/api/state').json();assert before==after
     assert p.calls[0]['json_output'] is True
 
+
+def test_draft_suggest_polishes_dictation_in_candidate_only(prepared):
+    from conftest import grant_draft_ai_consent
+
+    app, client, _, goal, runtime, provider = prepared
+    app.state.ai_runtime = runtime
+    grant_draft_ai_consent(client)
+    raw_text = '下午把會意記錄交了 接著整理筆記'
+    saved = draft(client, goal, raw_text=raw_text)
+    draft_path = '/api/drafts/' + saved['id']
+    before = client.get('/api/state').json()
+
+    response = client.post(draft_path + '/suggest')
+
+    assert response.status_code == 200, response.text
+    prompt, = provider.calls
+    assert prompt['case'] == {'raw_text': raw_text}
+    assert '明顯同音錯字、漏字或缺少標點' in prompt['system']
+    assert '只修正語意不變的錯別字、漏字與標點' in prompt['system']
+    assert '絕不補寫、推演或虛構使用者未提到的事件、人物或情緒' in prompt['system']
+    assert '原文逐字引文' in prompt['system']
+    assert prompt['json_output'] is True
+    result = response.json()
+    assert (result['summary'], result['tasks'], result['people']) == ('合成整理', ['合成後續'], [])
+    assert result['applied'] is False and result['source_revision'] == saved['revision']
+    after = client.get(draft_path).json()
+    assert (after['raw_text'], after['revision'], after['status']) == (raw_text, saved['revision'], 'draft')
+    assert client.get('/api/state').json() == before
+
 def test_durable_budget_counts_failed_attempts_and_refuses_extra_call(prepared):
     app,c,me,g,runtime,p=prepared
     p.text='invalid JSON'

@@ -9,6 +9,11 @@ window.MomentUI=(()=>{
     text.dataset.momentText='true';text.classList.add('moment-text');
     step.insertAdjacentHTML('afterbegin','<div class="moment-tabs" role="tablist" aria-label="記錄方式">'+[['text','文字'],...(c.state.me.status==='registered'?[['photo','拍照／影像'],['audio','語音']]:[])].map(([key,label])=>`<button type="button" role="tab" id="moment-tab-${key}" data-moment-tab="${key}" aria-controls="${key==='text'?'moment-panel-text':'media-panel'}">${label}</button>`).join('')+'</div><input type="hidden" name="moment_input_tab" value="text">');
     text.id='moment-panel-text';text.setAttribute('role','tabpanel');text.setAttribute('aria-labelledby','moment-tab-text');
+    if (window.LifeWorldDevice.current().isPhone) {
+      raw.insertAdjacentHTML('afterend','<p id="moment-dictation-hint" class="small muted">點鍵盤麥克風直接說，小口誤交給 AI 整理。</p>');
+      const description = raw.getAttribute('aria-describedby');
+      raw.setAttribute('aria-describedby', [description, 'moment-dictation-hint'].filter(Boolean).join(' '));
+    }
     if(media)media.setAttribute('role','tabpanel');
     const time=node.querySelector('#occurred-at').closest('.field');
     const details=document.createElement('details');details.dataset.momentTime='true';details.innerHTML='<summary>發生時間 · <span data-moment-time-label></span></summary>';
