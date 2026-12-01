@@ -202,6 +202,10 @@ Boyi 定案的優先序如下。每次只呈現符合的最高層主要操作。
 ## 8. 範圍外（本輪不做）
 - 每週目標任務（P0-3）、指標埋點（P0-5）、帳號／Google 登入、推播提醒、里程碑動畫與分享卡、付費。
 
+## 情境底樂
+
+四首 ACE-Step 1.5 底樂分別陪伴初次相遇、日常世界、靜心書寫及關係回憶。目標詳情等正式狀態就緒再選曲，已完成與待回顧使用回憶曲。錄音授權開始時淡出音樂，開始錄音前釋放音源，音效仍遵循獨立開關。循環檔名、樣本數、來源及提示詞見[四首 AI 情境底樂 v1](../art/AI_BGM_V1.md)。
+
 ## 資料來源
 - Duolingo 延後註冊 +20% DAU、軟牆 +8.2%（First Round Review 訪談 Gina Gotthilf）：https://review.firstround.com/the-tenets-of-a-b-testing-from-duolingos-master-growth-hacker/
 - Duolingo 首次使用流程拆解（一頁一問、先上課再註冊、每日目標）：https://appwinners.eu/guides/duolingo-onboarding-teardown

@@ -1,0 +1,30 @@
+{
+  "login": {
+    "title": "初次相遇",
+    "bpm": 76,
+    "key": "G major",
+    "seeds": [120176, 120276],
+    "prompt": "Cozy warm instrumental background score in 4/4, gentle felt piano, softly plucked acoustic guitar and occasional delicate celesta, 76 BPM, airy small room, intimate organic recording, a light and welcoming first encounter. Keep one restrained arrangement and repeat a simple 8-bar harmonic phrase through the middle. Soft attacks, stable tempo, gently resolving harmony, little contrast between adjacent sections. No voices, drums, cymbals, big opening, dramatic lift, final chord or fade-out."
+  },
+  "world": {
+    "title": "日常世界",
+    "bpm": 80,
+    "key": "D major",
+    "seeds": [120180, 120280],
+    "prompt": "Original cozy life-simulation home theme, 4/4 at 80 BPM. Warm Rhodes electric piano leads a short gentle motif over mellow acoustic guitar arpeggios, a soft upright bass and a barely audible breeze pad. An unhurried sunny afternoon with a feeling of belonging. Use understated acoustic dynamics, a steady pulse, repeat the same 8-bar chord progression without large changes in density or instrumental texture. Instrumental only, no singing, drum kit, sharp percussion, dramatic intro, break or finale."
+  },
+  "journal": {
+    "title": "靜心書寫",
+    "bpm": 64,
+    "key": "G major",
+    "seeds": [120164, 120264],
+    "prompt": "Ultra-minimal instrumental ambient bed for quiet journaling. 64 BPM, steady meter, sparse muted felt piano chord clusters with long warm decay above a nearly inaudible tape pad. Quiet evening, low density, gentle consonant harmony, no prominent motif, no ostinato, no voices. Use a softly repeating harmonic phrase with the same calm level throughout, leaving long spaces between notes. No drums, percussion, swells, bass drops, silence breaks, finale or long fade-out."
+  },
+  "memory": {
+    "title": "關係與回憶",
+    "bpm": 74,
+    "key": "D major",
+    "seeds": [120174, 120274],
+    "prompt": "Original warm nostalgic instrumental in 4/4 at 74 BPM for reflecting on shared memories. Intimate acoustic guitar fingerpicking, very soft warm strings sustaining behind it, tender felt piano and a rare muted music box answer. Bittersweet gratitude and quiet celebration. Repeat a gentle chord progression in the middle, steady texture and softly articulated dynamics. No voice, drum beat, cymbals, prominent solo, orchestral climax, final cadence or fade-out."
+  }
+}

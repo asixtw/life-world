@@ -554,8 +554,10 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   const path = route.split('?')[0]; params = new URLSearchParams(route.split('?')[1] || ''); // 從路由分離出頁面路徑
   if (path !== 'record') state.editingDraft = false; // 依目前選項或狀態進入對應處理分支
   if (state.route) { PeopleUI.remember(state.route, window.scrollY); ConnectionsUI.remember(state.route, window.scrollY); } // 依目前選項或狀態進入對應處理分支
-  ConnectionsUI.ensureOwner(); state.route = route; navigation(path); window.WorldAudio?.route(path); // 執行「依路由載入頁面，以序號防止舊回應覆蓋新畫面」的目前處理步驟
-  const reviewGoal = path.startsWith('goal/') && params.get('review') === '1'
+  ConnectionsUI.ensureOwner(); state.route = route; navigation(path);
+  const goalDetail = path.startsWith('goal/');
+  if (!goalDetail) window.WorldAudio?.route(path);
+  const reviewGoal = goalDetail && params.get('review') === '1'
     ? options.completedGoal || state.world?.goals.find(goal => goal.id === path.split('/')[1] && goal.status === 'completed')
     : null;
   let html; // 保存目前路由產生的頁面標記
@@ -592,6 +594,11 @@ async function render(options={}) { // 依路由載入頁面，以序號防止�
   else html = worldView(); // 處理前述條件不成立時的替代流程
   if ((path === 'record' || path.startsWith('review/')) && state.returnTo) html=link(state.returnTo,'返回人物頁','text-button')+html; // 依目前選項或狀態進入對應處理分支
   if (sequence === renderSequence) {
+    // 等當前頁的正式目標狀態就緒再選曲，避免回顧畫面先播日常世界。
+    if (goalDetail) {
+      const goal = reviewGoal || GoalsUI.completion();
+      if (goal?.id === path.split('/')[1]) window.WorldAudio?.route(path, goal.status);
+    }
     $('#app').innerHTML = html;
     if (reviewGoal) {
       const owner = state.me.owner_id;

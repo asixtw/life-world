@@ -1,5 +1,5 @@
 {
-  "status": "adopted_under_owner_delegation_20261108",
+  "status": "pr30_ai_bgm_v1_20261201",
   "assets": {
     "ui-tap": {
       "approved": true,
@@ -26,27 +26,6 @@
       "kind": "sound",
       "url": "/static/audio/goal-completed-v1.m4a"
     },
-    "login": {
-      "approved": true,
-      "kind": "music",
-      "url": "/static/audio/login-v2.m4a",
-      "loop_samples": 1920000,
-      "loop_seconds": 40
-    },
-    "goals": {
-      "approved": true,
-      "kind": "music",
-      "url": "/static/audio/goals-v2.m4a",
-      "loop_samples": 1728000,
-      "loop_seconds": 36
-    },
-    "world": {
-      "approved": true,
-      "kind": "music",
-      "url": "/static/audio/world-v2.m4a",
-      "loop_samples": 1843200,
-      "loop_seconds": 38.4
-    },
     "egg-fine": {
       "approved": true,
       "kind": "sound",
@@ -56,6 +35,38 @@
       "approved": true,
       "kind": "sound",
       "url": "/static/audio/egg-deep-v1.m4a"
+    },
+    "login": {
+      "approved": true,
+      "kind": "music",
+      "url": "/static/audio/login-ai-v1.m4a",
+      "loop_start_seconds": 0,
+      "loop_samples": 1827840,
+      "loop_seconds": 38.08
+    },
+    "world": {
+      "approved": true,
+      "kind": "music",
+      "url": "/static/audio/world-ai-v1.m4a",
+      "loop_start_seconds": 0,
+      "loop_samples": 1728000,
+      "loop_seconds": 36.0
+    },
+    "journal": {
+      "approved": true,
+      "kind": "music",
+      "url": "/static/audio/journal-ai-v1.m4a",
+      "loop_start_seconds": 0,
+      "loop_samples": 2158080,
+      "loop_seconds": 44.96
+    },
+    "memory": {
+      "approved": true,
+      "kind": "music",
+      "url": "/static/audio/memory-ai-v1.m4a",
+      "loop_start_seconds": 0,
+      "loop_samples": 1862400,
+      "loop_seconds": 38.8
     }
   }
 }

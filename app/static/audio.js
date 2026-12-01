@@ -3,7 +3,7 @@ window.WorldAudio = (() => {
   const key='lifeworld-audio-preferences-v1';
   let preferences={sound:false,music:false}, approved=Object.create(null), scene='login', unlocked=false, suspended=false;
   const musicVolume = .14, fadeIn = .8, fadeOut = .28, crossfade = 1.2;
-  let context, background, pendingMusic;
+  let context, background, pendingMusic, recordingTicket;
   const buffers = new Map();
   const retiring = new Set();
   const sounds=new Set(); // 僅追蹤本頁音軌；不存任何帳號或交易內容。
@@ -37,10 +37,14 @@ window.WorldAudio = (() => {
     release(request?.voice);
   }
 
-  function stop() {
+  function stopMusic() {
     cancelMusicRequest();
     release(background);
     for (const voice of retiring) release(voice);
+  }
+
+  function stop() {
+    stopMusic();
     for (const voice of [...sounds]) release(voice);
   }
 
@@ -98,7 +102,30 @@ window.WorldAudio = (() => {
     fadeBackground(fadeOut, now);
   }
 
+  function beginRecording() {
+    const ticket = {};
+    recordingTicket = ticket;
+    // 授權視窗開啟時開始淡出。錄音前等淡出完成，再釋放殘留音源。
+    const ready = background || retiring.size
+      ? new Promise(resolve => window.setTimeout(resolve, Math.ceil(fadeOut * 1000)))
+      : Promise.resolve();
+    quietMusic();
+    return {
+      ready,
+      silence() {
+        if (recordingTicket === ticket) stopMusic();
+      },
+      end() {
+        // 舊錄音的停止回呼不能解除新錄音的靜音。
+        if (recordingTicket !== ticket) return;
+        recordingTicket = null;
+        resumeMusic();
+      },
+    };
+  }
+
   function canPlay(asset) {
+    if (asset?.kind === 'music' && recordingTicket) return false;
     return asset?.approved===true&&preferences[asset.kind]&&!suspended&&!document.hidden;
   }
   function resumeMusic() {
@@ -263,9 +290,17 @@ window.WorldAudio = (() => {
     }
     resumeMusic(); // 清單晚於第一次手勢抵達時，仍沿用當前場景與使用者偏好。
   }
-  function route(path) {
-    const next=['welcome','profile','intro','tutorial'].includes(path)?'login':(path==='goal-new'||path.startsWith('start/'))?'goals':'world';
-    scene = next;
+  function sceneFor(path, goalStatus) {
+    const page = path.split('/')[0];
+    if (['record', 'review', 'history', 'private-notes', 'media-sources'].includes(page)) return 'journal';
+    if (['people', 'connections', 'person', 'persons', 'persons-new', 'persons-edit', 'source', 'theater'].includes(page)) return 'memory';
+    if (page === 'goal' && ['awaiting_review', 'completed'].includes(goalStatus)) return 'memory';
+    if (page === 'start') return ['start/goal', 'start/deadline', 'start/habits'].includes(path) ? 'world' : 'login';
+    return ['welcome', 'login', 'profile', 'intro', 'tutorial', 'birth'].includes(page) ? 'login' : 'world';
+  }
+
+  function route(path, goalStatus) {
+    scene = sceneFor(path, goalStatus);
     if (!canPlay(approved[scene])) {
       cancelMusicRequest();
       fadeBackground(fadeOut);
@@ -318,5 +353,5 @@ window.WorldAudio = (() => {
     syncToggle();
   }
   document.addEventListener('DOMContentLoaded',()=>{mount();syncToggle();fetch('/static/audio-approved.json').then(r=>r.ok?r.json():{}).then(configure).catch(()=>{});});
-  return {set,play,configure,feedback,route,toggleMaster,get preferences(){return {...preferences};}};
+  return {set,play,configure,feedback,route,beginRecording,toggleMaster,get preferences(){return {...preferences};}};
 })();

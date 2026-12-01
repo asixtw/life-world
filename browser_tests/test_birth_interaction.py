@@ -132,9 +132,10 @@ def test_unfinished_birth_is_shared_by_world_and_birth_after_reload(page):
     expect(page.get_by_role('button', name='做完了', exact=True).first).to_be_visible()
 
 
-def test_birth_plays_approved_sounds_and_keeps_the_world_loop(page):
+def test_birth_plays_approved_sounds_then_crossfades_to_the_world_loop(page):
     assets = json.loads((ROOT / 'app/static/audio-approved.json').read_text())['assets']
-    seconds = assets['world']['loop_seconds']
+    login_seconds = assets['login']['loop_seconds']
+    world_seconds = assets['world']['loop_seconds']
     # 擷取原生播放結果，保留實際解碼、開始播放與場景切換。
     page.add_init_script("""(() => {
         localStorage.setItem('lifeworld-audio-preferences-v1', '{"sound":true,"music":true}');
@@ -159,7 +160,10 @@ def test_birth_plays_approved_sounds_and_keeps_the_world_loop(page):
         };
     })();""")
     create_first_goal(page)
-    page.wait_for_function('seconds => startedLoops.includes(seconds)', arg=seconds)
+    page.wait_for_function('seconds => startedLoops.at(-1) === seconds', arg=login_seconds)
+    world_loops_before = page.evaluate(
+        'seconds => startedLoops.filter(time => time === seconds).length', world_seconds,
+    )
     for _ in range(3):
         page.locator('[data-birth-egg]').click()
     sounds = [assets[name]['url'] for name in ('egg-fine', 'egg-deep', 'first-hatch')]
@@ -170,5 +174,8 @@ def test_birth_plays_approved_sounds_and_keeps_the_world_loop(page):
 
     page.get_by_role('button', name='走進我的世界').click()
     expect(page.locator('.today-habits')).to_be_visible()
-    assert page.evaluate('seconds => startedLoops.filter(time => time === seconds).length', seconds) == 1
-    assert not page.evaluate('seconds => stoppedLoops.includes(seconds)', seconds)
+    page.wait_for_function('seconds => startedLoops.at(-1) === seconds', arg=world_seconds)
+    assert page.evaluate(
+        'seconds => startedLoops.filter(time => time === seconds).length', world_seconds,
+    ) == world_loops_before + 1
+    assert page.evaluate('seconds => stoppedLoops.at(-1) === seconds', login_seconds)

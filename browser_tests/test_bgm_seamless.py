@@ -116,15 +116,16 @@ def test_bgm_checkbox_native_loop_and_master_switch(browser_page, width):
 
 
 @pytest.mark.parametrize("rate", [44_100, 48_000])
-def test_native_renderer_crosses_all_three_aac_seams(browser_page, rate):
+def test_native_renderer_crosses_all_four_aac_seams(browser_page, rate):
     page = browser_page()
     page.goto(BASE)
     by_scene = page.evaluate("""async rate => {
       const {assets} = await (await fetch('/static/audio-approved.json')).json();
       const rendered = {};
-      for (const name of ['login', 'goals', 'world']) {
+      for (const name of ['login', 'world', 'journal', 'memory']) {
         const {url, loop_seconds: length} = assets[name];
-        const margin = Math.round(.06 * rate);
+        // 分別量測單樣本跳變與半秒音樂動態。
+        const margin = Math.round(.5 * rate);
         const context = new OfflineAudioContext(2, 2 * margin, rate);
         const response = await fetch(url);
         const source = context.createBufferSource();
@@ -135,7 +136,7 @@ def test_native_renderer_crosses_all_three_aac_seams(browser_page, rate):
         source.connect(context.destination);
         source.start(0, length - margin / rate);
         const audio = await context.startRendering();
-        const size = Math.round(.02 * rate);
+        const size = margin;
         let before = 0, after = 0, jump = 0;
         for (let channel = 0; channel < audio.numberOfChannels; channel++) {
           const pcm = audio.getChannelData(channel);
@@ -152,3 +153,45 @@ def test_native_renderer_crosses_all_three_aac_seams(browser_page, rate):
     for scene, result in by_scene.items():
         assert result["jump"] < 0.02, (scene, result)
         assert 0.5 <= result["ratio"] <= 2, (scene, result)
+
+
+def test_recording_releases_bgm_before_recorder_starts(browser_page):
+    from test_media_flow import prepare
+
+    page = browser_page()
+    page.add_init_script(PROBE)
+    page.add_init_script("""
+      localStorage.setItem('lifeworld-audio-preferences-v1', '{"music":true,"sound":false}');
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: () => new Promise(resolve => {
+          window.allowMicrophone = () => resolve({getTracks: () => [{stop() {}}]});
+        }),
+      });
+      window.MediaRecorder = class extends EventTarget {
+        static isTypeSupported() { return true; }
+        state = 'inactive';
+        mimeType = 'audio/webm';
+        start() {
+          window.musicEndedAtRecorderStart = window.bgmProbe.ended;
+          this.state = 'recording';
+        }
+        stop() {
+          this.state = 'inactive';
+          this.dispatchEvent(new Event('stop'));
+        }
+      };
+    """)
+    prepare(page, BASE)
+    page.get_by_role("tab", name="語音", exact=True).click()
+    html = page.locator("html")
+    expect(html).to_have_attribute("data-bgm-started", "1")
+    page.get_by_role("button", name="開始錄音", exact=True).click()
+    expect(page.locator("#recorder-status")).to_contain_text("等待麥克風權限")
+    expect(html).to_have_attribute("data-bgm-ended", "1")
+    page.evaluate("window.allowMicrophone()")
+    expect(page.locator("#recorder-status")).to_contain_text("錄音中")
+    assert page.evaluate("window.musicEndedAtRecorderStart") == 1
+    expect(html).to_have_attribute("data-bgm-started", "1")
+    page.get_by_role("button", name="停止錄音", exact=True).click()
+    expect(html).to_have_attribute("data-bgm-started", "2")
+    assert page.evaluate("window.bgmProbe.started[1]") == page.evaluate("window.bgmProbe.started[0]")

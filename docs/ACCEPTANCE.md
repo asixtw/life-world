@@ -1,5 +1,11 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-01 PR #30 四首情境底樂
+
+- Node 全套 116 passed／0 failed／0 skipped。pytest 全套 885 passed／0 failed／104 skipped／1 xfailed。Chromium 全套 420 passed／0 failed／0 skipped。
+- Chromium 以 44.1 和 48 kHz 原生 Web Audio 渲染四首 AAC 接點，另驗證 390 與 1440 寬的音樂設定、孵化後換場，以及隔離錄音控制器在開始錄音前釋放音源。完成目標路由補驗 1 passed，確認狀態回應前未切曲，詳情與成果回顧均採回憶曲。
+- 本機 FFmpeg 量得四首整合響度均為 −22.0 LUFS。檔案、循環及來源見[四首 AI 情境底樂 v1](art/AI_BGM_V1.md)。長時間耐聽、實體麥克風漏音及 Safari AAC 循環為 NOT RUN。
+
 ## 2026-11-30 PR #30 照片上傳與私人筆記 P0
 
 - 後端紅燈由缺少筆記編輯／刪除路由，以及 Public Alpha 對 64 KiB 以上佐證 multipart 回 `413 alpha_body_too_large` 重現。修正後以真實 API 驗證界限、跨帳號與 CSRF 拒絕、人物設定版本的 404、原來源經歷保留，以及寫入 20,000 個跳脫字元的筆記。

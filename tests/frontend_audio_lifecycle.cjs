@@ -6,9 +6,9 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../app/static/audio.js'), 'utf8');
 const manifest = {assets: Object.fromEntries([
-  ['login', 'music'], ['goals', 'music'], ['world', 'music'],
+  ['login', 'music'], ['world', 'music'], ['journal', 'music'], ['memory', 'music'],
   ['ui-tap', 'sound'], ['experience-confirmed', 'sound'], ['first-hatch', 'sound'],
-].map(([event, kind]) => [event, {kind, approved: true, url: `/static/audio/${event}.wav`,
+].map(([event, kind]) => [event, {kind, approved: true, url: `/static/audio/${event}${kind === 'music' ? '-ai-v1.m4a' : '.wav'}`,
   ...(kind === 'music' && {loop_seconds: 19, loop_samples: 912000}),
 }]))};
 
@@ -104,7 +104,7 @@ test('預設不播；已保存偏好在第一次手勢前也不自動播', async
   const fresh = setup(); assert.equal(await fresh.api.play('ui-tap'), false);
   const h = setup({sound: true, music: true}); h.api.route('world');
   assert.equal(h.tracks.length, 0); h.gesture(); await flush();
-  assert.equal(h.tracks.length, 1); assert.match(h.tracks[0].src, /world.wav$/);
+  assert.equal(h.tracks.length, 1); assert.match(h.tracks[0].src, /world-ai-v1\.m4a$/);
 });
 test('關閉音效立即停止所有在播音效，音樂不受影響', async () => {
   const h = setup(); h.api.set('music', true); h.gesture(); h.api.set('sound', true);
@@ -143,7 +143,7 @@ test('背景頁停所有音軌，回前景只恢復目前場景 BGM', async () =
   await h.api.play('first-hatch'); h.visibility(true);
   assert.ok(h.tracks.every(a => a.paused)); assert.equal(await h.api.play('ui-tap'), false);
   h.api.route('world'); assert.equal(h.tracks.length, 2); h.visibility(false); await flush();
-  assert.equal(h.tracks.length, 3); assert.match(h.tracks[2].src, /world.wav$/);
+  assert.equal(h.tracks.length, 3); assert.match(h.tracks[2].src, /world-ai-v1\.m4a$/);
 });
 test('pagehide 清理，pageshow 不重播音效也不繞過使用者停用', async () => {
   const h = setup(); h.api.set('music', true); h.gesture(); h.api.set('sound', true);
@@ -155,7 +155,7 @@ test('返回頁面只恢復一條 BGM，重複可見事件不重疊', async () =
   await h.api.play('first-hatch'); h.visibility(true); h.page('pagehide'); h.api.route('goal-new');
   h.visibility(false); assert.equal(h.tracks.length, 2);
   h.page('pageshow'); h.visibility(false); h.page('pageshow'); await flush();
-  assert.equal(h.tracks.length, 3); assert.match(h.tracks[2].src, /goals.wav$/);
+  assert.equal(h.tracks.length, 3); assert.match(h.tracks[2].src, /world-ai-v1\.m4a$/);
   assert.equal(h.tracks.filter(a => !a.paused).length, 1);
 });
 test('新場景 BGM 缺失時停止舊場景，保留無聲退路', async () => {
@@ -198,13 +198,13 @@ test('成功回執保留去重，偏好儲存不包含 owner 或回執', async (
   assert.equal(h.tracks.length, 1); assert.deepEqual(h.writes, [{sound: true, music: false}]);
 });
 
-test('核准清單指向現存的 v1 音效與 v2 音樂', () => {
+test('核准清單指向現存的 v1 音效與 AI v1 音樂', () => {
   const approved = require('../app/static/audio-approved.json').assets;
   for (const event of ['ui-tap', 'draft-saved', 'experience-confirmed', 'first-hatch',
-    'goal-completed', 'login', 'goals', 'world']) {
+    'goal-completed', 'egg-fine', 'egg-deep', 'login', 'world', 'journal', 'memory']) {
     assert.equal(approved[event].approved, true);
-    const version = approved[event].kind === 'music' ? 2 : 1;
-    assert.equal(approved[event].url, `/static/audio/${event}-v${version}.m4a`);
+    const version = approved[event].kind === 'music' ? 'ai-v1' : 'v1';
+    assert.equal(approved[event].url, `/static/audio/${event}-${version}.m4a`);
     assert.ok(fs.existsSync(path.join(__dirname, '../app', approved[event].url)));
   }
 });
@@ -292,7 +292,7 @@ test('Web Audio 換場等新曲完成再交疊淡化，重返場景沿用解碼�
   assert.equal(await h.api.play('login'), true);
   assert.equal(h.contexts.length, 1);
   assert.equal(h.sources.length, 3);
-  assert.deepEqual(h.fetched, ['/static/audio/login.wav', '/static/audio/world.wav']);
+  assert.deepEqual(h.fetched, ['/static/audio/login-ai-v1.m4a', '/static/audio/world-ai-v1.m4a']);
 });
 
 test('Web Audio 停用淡出後停止，重新勾選沿用快取與單一 AudioContext', async () => {

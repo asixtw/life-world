@@ -245,6 +245,7 @@ const MediaUI = (() => {
     const stream = recording.stream;
     recording.stream = null;
     stream?.getTracks().forEach(track => track.stop());
+    recording.music?.end();
   }
   function stopRecording(cancel = false, message) {
     const recording = recordingSession;
@@ -286,12 +287,14 @@ const MediaUI = (() => {
       return;
     }
     const recording = {session, recorder:null, stream:null, timer:null, cancelled:false, stopping:false};
+    recording.music = window.WorldAudio?.beginRecording?.();
     recordingSession = recording;
     session.recorderMessage = '等待麥克風權限…';
     draw();
     try {
       const captured = await navigator.mediaDevices.getUserMedia({audio:true});
       recording.stream = captured;
+      await recording.music?.ready;
       if (recordingSession !== recording || active !== session) {
         releaseMicrophone(recording);
         return;
@@ -324,6 +327,7 @@ const MediaUI = (() => {
       recorder.addEventListener('error', () => {
         if (recordingSession === recording) stopRecording(false, '錄音中斷，正在保留可用片段…');
       });
+      recording.music?.silence();
       recorder.start(1000);
       recording.startedAt = Date.now();
       recording.timer = setInterval(updateRecordingClock, 1000);
