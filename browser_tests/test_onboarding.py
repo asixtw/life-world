@@ -1,12 +1,67 @@
 """以隔離瀏覽器驗證新訪客、獨立孵化與保留的人物路由。"""
+import os
 import re
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
 
 from intro_support import dismiss_intro
 from test_journey import BASE, page
+
+
+def test_deadline_presets_with_old_goals_asset_cached(page):
+    """舊網址已有快取時，三個期限快選與自選日期仍應正常。"""
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.emulate_media(reduced_motion='reduce')
+
+    def cached_goals(route):
+        response = route.fetch()
+        # 模擬首次引導加入前的公開介面，舊網址缺少引導流程使用的函式。
+        route.fulfill(response=response, body=response.text() + '''
+            delete GoalsUI.add;
+            delete GoalsUI.allDays;
+            delete GoalsUI.calendar;
+            delete GoalsUI.changeCalendar;
+        ''')
+
+    page.route(BASE + '/static/goals.js', cached_goals)
+    page.goto(BASE)
+    dismiss_intro(page)
+    for label in ('開始我的目標', '多益 800', '下一步'):
+        page.get_by_role('button', name=label, exact=True).click()
+    expect(page).to_have_url(re.compile(r'#start/deadline$'))
+    today = date.fromisoformat(page.request.get(BASE + '/api/auth/me').json()['today'])
+    deadline = page.get_by_label('截止日')
+    notice = page.locator('#notice')
+    previous = page.get_by_role('link', name='上一步')
+    custom = page.get_by_role('button', name='自己選日期')
+    next_step = page.get_by_role('button', name='下一步')
+    for days, label in ((30, '30 天'), (60, '60 天'), (90, '90 天（建議）')):
+        page.get_by_role('button', name=label, exact=True).click()
+        expect(notice).not_to_contain_text('GoalsUI')
+        expect(page).to_have_url(re.compile(r'#start/habits$'))
+        previous.click()
+        custom.click()
+        expect(deadline).to_have_value((today + timedelta(days=days)).isoformat())
+        expect(notice).not_to_be_visible()
+
+    artifacts = os.environ.get('LIFEWORLD_DEADLINE_ARTIFACTS')
+    if artifacts:
+        page.screenshot(path=Path(artifacts) / 'deadline-90-days-390x844.png')
+
+    custom_value = (today + timedelta(days=45)).isoformat()
+    deadline.fill(custom_value)
+    next_step.click()
+    expect(page).to_have_url(re.compile(r'#start/habits$'))
+    previous.click()
+    expect(deadline).to_have_value(custom_value)
+    previous.click()
+    expect(page.get_by_label('目標名稱')).to_have_value('多益 800')
+    next_step.click()
+    expect(deadline).to_have_value(custom_value)
+    expect(notice).not_to_be_visible()
 
 
 @pytest.mark.parametrize('width,reduced', [(390, 'reduce'), (1440, 'no-preference')])
