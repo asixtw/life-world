@@ -1,7 +1,17 @@
 .gj-calendar { margin-top: 20px; } /* 讓數量與日期設定有清楚層次。 */
 .gj-weekdays, .gj-date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; } /* 一週七欄且允許手機縮排。 */
 .gj-weekdays button { padding: 10px 0; min-width: 0; } /* 保留可觸控的星期選項。 */
-.gj-weekdays [aria-pressed="true"] { background: var(--mint, #d9eade); color: #214d3c; } /* 星期快選有明確選取狀態。 */
+/* 沿用按月檢視的深綠，並以勾號區分選取狀態。 */
+.gj-weekdays button[aria-pressed="true"] {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+  white-space: nowrap;
+}
+.gj-weekdays button[aria-pressed="true"]::before {
+  content: "✓" / "";
+  margin-inline-end: .15em;
+}
 .gj-month-title { display: flex; align-items: center; justify-content: space-between; margin: 16px 0; gap: 8px; } /* 日期導覽方向固定。 */
 .gj-day { border: 1px solid #c6d9cc; border-radius: 12px; background: #fffdfa; color: #325548; min-width: 0; min-height: 54px; padding: 6px 1px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; } /* 小螢幕仍顯示日期與安排語意。 */
 .gj-day small { font-size: 10px; line-height: 1.2; } /* 不使用完成打勾混淆狀態。 */
