@@ -166,7 +166,7 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
                 source=limiter.source(request)
                 def source_write_gate():
                     if settings.auth_source_mode == 'shared':
-                        return service.db.source_write('v2:global-write', max(settings.alpha_source_writes, settings.alpha_global_writes))
+                        return service.db.source_write('v2:global-write', min(settings.alpha_shared_source_writes, settings.alpha_global_writes))
                     return service.db.source_write('source-write:'+source, settings.alpha_source_writes)
                 error=await run_in_threadpool(source_write_gate)
                 if error:raise error

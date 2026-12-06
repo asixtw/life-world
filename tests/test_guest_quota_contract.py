@@ -2,8 +2,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime,timedelta,timezone
-import hashlib
-import hmac
 import os
 import secrets
 import pytest
@@ -18,7 +16,8 @@ def quota_app(tmp_path):
     now=[datetime(2026,10,27,7,tzinfo=timezone.utc)]
     apps=[]
     def factory(**overrides):
-        settings=RuntimeSettings(access_mode='public_alpha',auth_rate_enabled=True,auth_rate_secret=secrets.token_urlsafe(40),auth_source_mode='shared',registration_enabled=False,**overrides)
+        overrides.setdefault('auth_source_mode', 'shared')
+        settings=RuntimeSettings(access_mode='public_alpha',auth_rate_enabled=True,auth_rate_secret=secrets.token_urlsafe(40),registration_enabled=False,**overrides)
         database=None
         if os.environ.get('LIFEWORLD_TEST_BACKEND')=='postgresql':
             from pg_support import database as pg_database
@@ -31,6 +30,7 @@ def quota_app(tmp_path):
 @contextmanager
 def request_client(app,**kwargs):
     # 多個瀏覽器共用同一服務生命週期；每關閉一個HTTP客戶端不能關閉整個PG pool。
+    kwargs.setdefault('client', ('198.51.100.1', 1000))
     c=TestClient(app,**kwargs)
     try:yield c
     finally:c.close()
@@ -151,11 +151,11 @@ def test_lifetime_creation_receipt_is_not_only_active_guest_count(quota_app):
 
 def write_attempts(app, owner):
     """只讀取業務桶，來源桶雖共用 scope 但使用獨立 HMAC key。"""
-    secret = app.state.settings.auth_rate_secret.encode()
+    limiter = app.state.service.db.limiter
     with app.state.service.db.connect() as db:
         return tuple(db.execute(
             'SELECT attempts FROM auth_rate_buckets WHERE scope=? AND key_hash=?',
-            (scope, hmac.new(secret, (scope+'\0'+key).encode(), hashlib.sha256).hexdigest()),
+            (scope, limiter._bucket_key(scope, key)),
         ).fetchone()['attempts'] for scope, key in
             [('alpha_writes_total', 'all'), ('alpha_owner_writes', owner)])
 
@@ -168,7 +168,7 @@ def write_attempts(app, owner):
 def test_write_buckets_reset_at_taipei_midnight(quota_app, caplog, owner_limit, global_limit, scope, code, message):
     from conftest import guest
     make, now = quota_app
-    app = make(alpha_owner_writes=owner_limit, alpha_global_writes=global_limit)
+    app = make(auth_source_mode='direct', alpha_owner_writes=owner_limit, alpha_global_writes=global_limit)
     with request_client(app) as c:
         owner = guest(c)['owner_id']
         profile = {'name': 'SyntheticQuotaName', 'bio': '合成', 'timezone': 'UTC'}
@@ -193,13 +193,13 @@ def test_write_buckets_reset_at_taipei_midnight(quota_app, caplog, owner_limit, 
 def test_old_write_buckets_reused_in_place(quota_app):
     from conftest import guest
     make, now = quota_app
-    app = make(alpha_owner_writes=1, alpha_global_writes=1)
+    app = make(auth_source_mode='direct', alpha_owner_writes=1, alpha_global_writes=1)
     with request_client(app) as c:
         owner = guest(c)['owner_id']
         profile = {'name': 'Synthetic', 'bio': '合成', 'timezone': 'UTC'}
         assert c.put('/api/profile', json=profile).status_code == 200
-        source_key = hmac.new(app.state.settings.auth_rate_secret.encode(),
-                              b'alpha_owner_writes\0v2:global-write', hashlib.sha256).hexdigest()
+        source_key = app.state.service.db.limiter._bucket_key(
+            'alpha_owner_writes', 'source-write:198.51.100.1')
         with app.state.service.db.connect(write=True) as db:
             db.execute("UPDATE auth_rate_buckets SET attempts=20000,window_started_at=? WHERE scope='alpha_writes_total' OR (scope='alpha_owner_writes' AND key_hash<>?)",
                        ((now[0]-timedelta(days=1)).isoformat(), source_key))
@@ -215,7 +215,7 @@ def test_old_write_buckets_reused_in_place(quota_app):
 def test_draft_replays_and_failed_writes_do_not_consume_daily_quota(quota_app):
     from conftest import onboard
     make, _ = quota_app
-    app = make(alpha_owner_writes=4, alpha_global_writes=4)
+    app = make(auth_source_mode='direct', alpha_owner_writes=4, alpha_global_writes=4)
     with request_client(app) as c:
         me, _ = onboard(c)
         owner = me['owner_id']
@@ -279,3 +279,89 @@ def test_alpha_write_defaults_and_env_overrides(monkeypatch):
     monkeypatch.setenv('LIFEWORLD_ALPHA_GLOBAL_WRITES', '305')
     settings = RuntimeSettings.from_env()
     assert (settings.alpha_owner_writes, settings.alpha_global_writes) == (21, 305)
+
+
+def seed_bucket(app, scope, identifier, started, attempts):
+    """以合成日期與計數建立既有桶。"""
+    database = app.state.service.db
+    key = database.limiter._bucket_key(scope, identifier)
+    with database.connect(write=True) as db:
+        db.execute(
+            'INSERT INTO auth_rate_buckets(scope,key_hash,window_started_at,attempts) VALUES (?,?,?,?)',
+            (scope, key, started.isoformat(), attempts),
+        )
+
+
+@pytest.mark.parametrize('scope,attempts,error_code', [
+    ('alpha_owner_writes', 600, 'alpha_owner_daily_limit'),
+    ('alpha_writes_total', 25000, 'alpha_global_daily_limit'),
+])
+@pytest.mark.parametrize('marker_offset', [7, -24, 24, 0],
+                         ids=['legacy-daytime', 'yesterday', 'clock-rewind', 'same-day-marker'])
+def test_seeded_daily_write_bucket(quota_app, scope, attempts, error_code, marker_offset):
+    from conftest import guest
+    make, _ = quota_app
+    app = make()
+    midnight = datetime(2026, 10, 26, 16, tzinfo=timezone.utc)
+    with request_client(app) as client:
+        owner = guest(client)['owner_id']
+        identifier = owner if scope == 'alpha_owner_writes' else 'all'
+        seed_bucket(app, scope, identifier, midnight + timedelta(hours=marker_offset), attempts)
+        profile = {'name': 'Synthetic', 'bio': '合成', 'timezone': 'UTC'}
+        response = client.put('/api/profile', json=profile)
+        if marker_offset == 0:
+            assert response.status_code == 409
+            assert response.json()['error']['code'] == error_code
+            return
+        assert response.status_code == 200
+        assert write_attempts(app, owner) == (1, 1)
+        assert client.put('/api/profile', json=profile).status_code == 200
+        assert write_attempts(app, owner) == (2, 2)
+        with app.state.service.db.connect() as db:
+            rows = db.execute(
+                "SELECT window_started_at FROM auth_rate_buckets WHERE scope='alpha_writes_total' OR "
+                "(scope='alpha_owner_writes' AND key_hash<>?)",
+                (app.state.service.db.limiter._bucket_key('alpha_owner_writes', 'v2:global-write'),),
+            ).fetchall()
+        assert [datetime.fromisoformat(row['window_started_at']) for row in rows] == [midnight, midnight]
+
+
+@pytest.mark.parametrize('mode,overrides,limit', [
+    ('shared', {}, 3000),
+    ('shared', {'alpha_global_writes': 3}, 3),
+    ('direct', {}, 200),
+])
+def test_hourly_source_write_gate(quota_app, mode, overrides, limit):
+    from conftest import guest
+    make, now = quota_app
+    app = make(auth_source_mode=mode, **overrides)
+    started = now[0] + timedelta(minutes=17)
+    now[0] = started
+    scope = 'alpha_owner_writes'
+    identifier = 'v2:global-write' if mode == 'shared' else 'source-write:198.51.100.1'
+    seed_bucket(app, scope, identifier, started, limit - 1)
+    with request_client(app, client=('198.51.100.1', 1000)) as client:
+        guest(client)
+        profile = {'name': 'Synthetic', 'bio': '合成', 'timezone': 'UTC'}
+        assert client.put('/api/profile', json=profile).status_code == 200
+        now[0] = started + timedelta(seconds=3599)
+        denied = client.put('/api/profile', json=profile)
+        assert denied.status_code == 429
+        assert denied.json()['error']['code'] == 'rate_limited'
+        assert denied.headers['X-RateLimit-Scope'] == scope
+        assert denied.headers['Retry-After'] == '1'
+        now[0] += timedelta(seconds=1)
+        assert client.put('/api/profile', json=profile).status_code == 200
+
+
+def test_shared_source_write_env(monkeypatch):
+    name = 'LIFEWORLD_ALPHA_SHARED_SOURCE_WRITES'
+    monkeypatch.delenv(name, raising=False)
+    assert RuntimeSettings().alpha_shared_source_writes == 3000
+    assert RuntimeSettings.from_env().alpha_shared_source_writes == 3000
+    monkeypatch.setenv(name, '1234')
+    assert RuntimeSettings.from_env().alpha_shared_source_writes == 1234
+    for invalid in ('0', '-1', '1.5'):
+        monkeypatch.setenv(name, invalid)
+        with pytest.raises(ValueError):
+            RuntimeSettings.from_env()

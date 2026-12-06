@@ -240,3 +240,47 @@ def test_repeat_editor_extension_keeps_saved_dates(page):
     page.evaluate("document.querySelector('#fixture').dispatchEvent(new CustomEvent('extend-period', {detail:'2027-05-10'}))")
     expect(editor.get_by_role('status')).to_have_text('目前依已存日期安排 · 整段期間安排 1 天')
     expect(editor.get_by_role('button', name='2027-05-10')).to_have_attribute('aria-pressed', 'false')
+
+
+def test_reopen_and_save_goal_preserves_monthly_manual_dates(page):
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.emulate_media(reduced_motion='reduce')
+    page.goto(BASE)
+    dismiss_intro(page)
+    for label in ('開始我的目標', '多益 800', '下一步', '90 天（建議）'):
+        page.get_by_role('button', name=label, exact=True).click()
+    today = date.fromisoformat(page.request.get(BASE + '/api/auth/me').json()['today'])
+    first_of_month = today.replace(day=1)
+    next_month = (first_of_month + timedelta(days=32)).replace(day=1)
+    added = next_month.replace(day=2).isoformat()
+    excluded = next_month.replace(day=monthrange(next_month.year, next_month.month)[1]).isoformat()
+
+    page.get_by_text('調整天數', exact=True).first.click()
+    editor = page.locator('.gj-calendar').first
+    for label in ('每月', '最後一天', '下一個月', added, excluded):
+        editor.get_by_role('button', name=label, exact=True).click()
+    expect(editor.get_by_role('button', name=added, exact=True).locator('small')).to_have_text('+')
+    expect(editor.get_by_role('button', name=excluded, exact=True).locator('small')).to_have_text('✕')
+    page.get_by_role('button', name='就這樣開始').click()
+    expect(page.locator('[data-birth]')).to_be_visible()
+    goal = page.request.get(BASE + '/api/state').json()['goals'][0]
+    assert goal['actions'][0]['cycle'] == 'month'
+    before = [action['dates'] for action in goal['actions']]
+    assert added in before[0] and excluded not in before[0]
+    for _ in range(3):
+        page.locator('[data-birth-egg]').click()
+    page.get_by_role('button', name='走進我的世界').click()
+
+    goal_url = BASE + '/api/goals/' + goal['id']
+    page.goto(BASE + '/#goal/' + goal['id'])
+    page.get_by_role('button', name='調整未來安排', exact=True).click()
+    form = page.locator('#goal-review-form')
+    expect(form.locator('.gj-calendar').first.get_by_role('status')).to_contain_text('目前依已存日期安排')
+    form.locator('input[name=confirmed]').check()
+    with page.expect_response(lambda response: response.url == goal_url + '/review'
+                              and response.request.method == 'POST') as saved:
+        form.get_by_role('button', name='確認保存安排', exact=True).click()
+    assert saved.value.ok, saved.value.status
+    response = page.request.get(goal_url)
+    assert response.ok, response.status
+    assert [action['dates'] for action in response.json()['actions']] == before

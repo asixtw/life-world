@@ -51,11 +51,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 
-function loadEditor(state) {
+function loadEditor(state, globals = {}) {
   const directory = path.join(__dirname, '../app/static');
   const scripts = ['schedule-model.js', 'repeat-rule.js', 'goals.js'];
   return vm.runInNewContext(scripts.map(name => fs.readFileSync(path.join(directory, name), 'utf8'))
-    .join('\n') + '\nGoalsUI', {document:{addEventListener() {}}, state, esc:String});
+    .join('\n') + '\nGoalsUI', {document:{addEventListener() {}}, state, esc:String, ...globals});
 }
 
 test('編輯器重開時只預覽已存日期，新月規則用原 API 欄位輸出', () => {
@@ -176,3 +176,70 @@ test('同次編輯切回已套用過的完整週規則，恢復該週快選', ()
   click('cycle-week');
   assert.match(calendar(habit, 0, start, end), /每週 一、二、三、四、五、六、日 · 整段期間安排 10 天/);
 });
+
+for (const [entry, reflection, monthlyDate] of [
+  ['schedule', '', 'last'],
+  ['schedule', '只修改回顧備註', 31],
+  ['extend', '', 'last'],
+]) {
+  test(`重開後儲存保留每週與兩種每月規則的手動例外（${entry}${reflection ? '，僅改備註' : ''}）`, async () => {
+    const start = '2027-01-01', deadline = '2027-04-30';
+    const rules = [
+      {kind:'week', weekdays:[0]},
+      {kind:'date', date:monthlyDate},
+      {kind:'ordinal', ordinal:2, weekday:6},
+    ];
+    const savedDates = rules.map(rule => {
+      const excluded = expand(rule, start, deadline).find(day => day >= '2027-02-01');
+      assert.ok(excluded);
+      return expand(rule, start, deadline, {[excluded]:false, '2027-04-29':true});
+    });
+    const goal = {
+      id:'saved-goal', title:'既有目標', status:'active', revision:3, start_date:start,
+      deadline, today:'2027-02-01', schedule_timezone:'Asia/Taipei',
+      actions:rules.map((rule, i) => ({
+        id:`habit-${i}`, title:`習慣 ${i + 1}`, unit:'次', per_occurrence:'1',
+        cycle:rule.kind === 'week' ? 'week' : 'month', weekdays:rule.weekdays ?? [],
+        dates:[...savedDates[i]],
+      })),
+    };
+    const events = {};
+    let markup, submitted, pendingRender;
+    const ui = loadEditor({me:{repeat_rule_editor:true}, route:'goal/saved-goal'}, {
+      document:{addEventListener(name, fn) { events[name] = fn; }},
+      $:() => null, busyControl:() => () => {}, heading:() => '', link:() => '',
+      api:async (route, options) => {
+        if (route === '/goals/saved-goal') return goal;
+        assert.equal(route, '/goals/saved-goal/review');
+        submitted = JSON.parse(JSON.stringify(options.body));
+        return goal;
+      },
+      // 透過實際點擊處理器、回顧表單繪製與提交，攔截送往 API 的內容。
+      render:options => {
+        pendingRender = options.knownGoal ? Promise.resolve() :
+          ui.detail(goal.id, true).then(html => { markup = html; });
+        return pendingRender;
+      },
+      showError:error => { throw error; },
+      FormData:class { constructor(form) { return form.fields; } },
+      requestId:() => 'synthetic-review', storeGoal() {}, toast() {},
+    });
+    await events.click({target:{closest:() => ({dataset:{gj:entry}})}});
+    assert.match(markup, /id="goal-review-form"/);
+    const end = entry === 'extend' ? '2027-06-30' : deadline;
+    if (entry === 'extend') {
+      events.change({target:{id:'review-deadline', value:end}});
+      await pendingRender;
+    }
+    assert.match(markup, /目前依已存日期安排/);
+    if (reflection) {
+      events.input({target:{id:'review-reflection', value:reflection, dataset:{}, closest:() => null}});
+    }
+    await ui.submit({id:'goal-review-form', matches:() => false,
+      fields:new Map([['confirmed', 'on'], ['reflection', reflection]])});
+    assert.equal(submitted.decision, entry);
+    assert.equal(submitted.deadline, end);
+    assert.equal(submitted.reflection, reflection);
+    assert.deepEqual(submitted.schedules.map(habit => habit.dates), savedDates);
+  });
+}

@@ -2,6 +2,11 @@
 
 ## 2026-12-06 Alpha 每日業務寫入額度
 
+- 1206b 候選修正沿用既有 `window_started_at`，以台北當日午夜的 UTC 時間作為日額度標記。標記不同即在首次寫入時歸 1，涵蓋當天白天的舊桶、昨天的桶及時鐘倒退。shared 來源閘以每日全站 20000 次的約 15% 設預設 3000 次／小時，再與每日全站上限取較小值。此輪無 schema 變更。
+- 1206b 實作前新增額度案例 9 failed／3 passed。SQLite 額度契約 27 passed，相關回歸 43 passed／12 skipped。SQLite 全套 920 passed／0 failed／104 skipped／1 xfailed。Node 10 檔共 128 passed。重開直接保存、只改備註及延長的 Node 請求均保留手動例外。瀏覽器案例檔收集 6 項，Chromium 與 PostgreSQL 實跑為 NOT RUN。
+
+上輪歷史結果如下。
+
 - 實作前 5 failed，涵蓋舊桶拒絕、滿額錯誤碼與重送重複扣次。相關 SQLite 回歸 79 passed／0 failed／3 skipped，涵蓋台北午夜、舊桶原地重置、全站優先、失敗回滾、並行重送和既有來源限制。三項跳過均需要獨立 PostgreSQL 18。
 - SQLite 全套首輪 907 passed／1 failed／104 skipped／1 xfailed。唯一失敗為人物表單測試缺少 `LIFEWORLD_NODE`，補設後納入上述相關回歸並通過。
 - 首次設定的 Node 回歸 7 passed／0 failed。PostgreSQL 整合與 Chromium 為 NOT RUN。[發布關卡](../deploy/ALPHA_RELEASE_GATE.md#每日寫入額度驗收)

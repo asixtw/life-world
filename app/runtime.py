@@ -136,6 +136,9 @@ class RuntimeSettings:
     alpha_owner_writes: int = 500
     alpha_global_writes: int = 20000
     alpha_source_writes: int = 200
+    # 單一共享來源的尖峰小時約佔全站每日 20000 的 15%，沿用 00073 的 max(200, 3000)。
+    # 個人寫入另由每人每日 500 次控制。
+    alpha_shared_source_writes: int = 3000
     alpha_storage_bytes: int = 100_000_000
     alpha_writes_enabled: bool = True
     alpha_login_enabled: bool = False
@@ -172,7 +175,7 @@ class RuntimeSettings:
             raise ValueError('IAP staging requires shared rate protection')
         for n in self.auth_trusted_proxies:
             if ipaddress.ip_network(n).prefixlen==0:raise ValueError('Wildcard proxies are forbidden')
-        for value in (self.alpha_worlds_total,self.alpha_worlds_daily,self.alpha_owner_writes,self.alpha_global_writes,self.alpha_source_writes):
+        for value in (self.alpha_worlds_total,self.alpha_worlds_daily,self.alpha_owner_writes,self.alpha_global_writes,self.alpha_source_writes,self.alpha_shared_source_writes):
             if not isinstance(value,int) or isinstance(value,bool) or not 1<=value<=1000000:raise ValueError('Invalid Alpha quota')
         if not isinstance(self.alpha_storage_bytes,int) or isinstance(self.alpha_storage_bytes,bool) or not 1<=self.alpha_storage_bytes<=1_000_000_000:raise ValueError('Invalid storage byte cap')
         if self.access_mode=='public_alpha' and self.backend=='postgresql' and not self.public_gate_closed:
@@ -297,6 +300,7 @@ class RuntimeSettings:
                    alpha_owner_writes=int(os.environ.get('LIFEWORLD_ALPHA_OWNER_WRITES','500')),
                    alpha_global_writes=int(os.environ.get('LIFEWORLD_ALPHA_GLOBAL_WRITES','20000')),
                    alpha_source_writes=int(os.environ.get('LIFEWORLD_ALPHA_SOURCE_WRITES','200')),
+                   alpha_shared_source_writes=int(os.environ.get('LIFEWORLD_ALPHA_SHARED_SOURCE_WRITES','3000')),
                    alpha_storage_bytes=int(os.environ.get('LIFEWORLD_ALPHA_STORAGE_BYTES','100000000')),
                    alpha_writes_enabled=flag('LIFEWORLD_ALPHA_WRITES_ENABLED',True),
                    alpha_login_enabled=flag('LIFEWORLD_ALPHA_LOGIN_ENABLED',False),

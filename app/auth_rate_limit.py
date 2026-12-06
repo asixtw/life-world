@@ -19,12 +19,14 @@ DAILY_WRITE_ERRORS = {
 }
 
 
-def _window_cutoff(now, scope, seconds, capacity):
+def _bucket_window(now, scope, seconds, capacity):
     # 來源桶共用 scope，但有獨立 key，且維持滾動秒數視窗。
     if capacity and scope in DAILY_WRITE_ERRORS:
         midnight = now.astimezone(TAIPEI).replace(hour=0, minute=0, second=0, microsecond=0)
-        return midnight.astimezone(timezone.utc), '<'
-    return (now - timedelta(seconds=seconds) if seconds is not None else None), '<='
+        # 台北午夜是日期標記，舊版白天時間與不同日期的標記都在首次寫入時重設。
+        marker = midnight.astimezone(timezone.utc)
+        return marker, marker, '<>'
+    return now, (now - timedelta(seconds=seconds) if seconds is not None else None), '<='
 
 
 def _capacity_error(scope):
@@ -99,19 +101,23 @@ class AuthRateLimiter:
             return canonical(chain[-1])
         except (ValueError,AttributeError):raise protection_unavailable() from None
 
+    def _bucket_key(self, scope, identifier):
+        return hmac.new(self.settings.auth_rate_secret.encode(),
+                        (scope+'\0'+identifier).encode(), hashlib.sha256).hexdigest()
+
     def take(self,c,scope,identifier,limit,seconds=None,capacity=False):
         """列鎖／SQLite寫鎖包住首次插入及門檻，拒絕不延長首次起算視窗。"""
         if self.backend == 'postgresql':
             return self.take_many(c, [(scope, identifier, limit, seconds, capacity)])
         now=self.clock().astimezone(timezone.utc)
-        key=hmac.new(self.settings.auth_rate_secret.encode(),(scope+'\0'+identifier).encode(),hashlib.sha256).hexdigest()
-        c.execute('INSERT INTO auth_rate_buckets(scope,key_hash,window_started_at,attempts) VALUES (?,?,?,0) ON CONFLICT(scope,key_hash) DO NOTHING',(scope,key,now.isoformat()))
+        key = self._bucket_key(scope, identifier)
+        window_start, cutoff, comparison = _bucket_window(now, scope, seconds, capacity)
+        c.execute('INSERT INTO auth_rate_buckets(scope,key_hash,window_started_at,attempts) VALUES (?,?,?,0) ON CONFLICT(scope,key_hash) DO NOTHING',(scope,key,window_start.isoformat()))
         row=c.execute('SELECT window_started_at,attempts FROM auth_rate_buckets WHERE scope=? AND key_hash=?',(scope,key)).fetchone()
         started=datetime.fromisoformat(row['window_started_at'])
         used=row['attempts']
-        cutoff, comparison = _window_cutoff(now, scope, seconds, capacity)
-        if cutoff is not None and (started < cutoff or (comparison == '<=' and started == cutoff)):
-            started, used = now, 0
+        if cutoff is not None and (started != cutoff if comparison == '<>' else started <= cutoff):
+            started, used = window_start, 0
         if used>=limit:
             if capacity:return _capacity_error(scope)
             error=DomainError(429,'rate_limited','操作過於頻繁，請稍後再試。')
@@ -135,10 +141,9 @@ class AuthRateLimiter:
         now = self.clock().astimezone(timezone.utc)
         ctes, checks, parameters, keys = [], [], [], []
         for index, (scope, identifier, limit, seconds, capacity) in enumerate(rules):
-            key = hmac.new(self.settings.auth_rate_secret.encode(),
-                           (scope+'\0'+identifier).encode(), hashlib.sha256).hexdigest()
+            key = self._bucket_key(scope, identifier)
             keys.append(key)
-            cutoff, comparison = _window_cutoff(now, scope, seconds, capacity)
+            window_start, cutoff, comparison = _bucket_window(now, scope, seconds, capacity)
             cutoff = cutoff.isoformat() if cutoff is not None else None
             guard = f'WHERE EXISTS (SELECT 1 FROM bucket_{index-1})' if index else ''
             # UPSERT 在同一列鎖上比較期限與計數，首筆競爭及已存在的桶共用一條路徑。
@@ -152,7 +157,7 @@ class AuthRateLimiter:
                 WHERE b.window_started_at{comparison}?::timestamptz OR b.attempts<?::integer
                 RETURNING 1)""")
             checks.append(f'EXISTS (SELECT 1 FROM bucket_{index})')
-            parameters.extend((scope, key, now.isoformat(), cutoff, cutoff, cutoff, limit))
+            parameters.extend((scope, key, window_start.isoformat(), cutoff, cutoff, cutoff, limit))
         sql = 'WITH ' + ','.join(ctes) + ' SELECT ' + ','.join(checks)
         if before:
             *previous, result = execute_batch(c, [*before, (sql, tuple(parameters))])
