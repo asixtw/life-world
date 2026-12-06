@@ -119,10 +119,12 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     // 日期範圍改變時凍結既有安排，避免舊規則自動補到新增日期。
     const forceSaved = preserveDates || Boolean(a.repeatEditor?.end && a.repeatEditor.end !== end);
     if (!a.repeatEditor || !Object.hasOwn(a.repeatEditor, 'baseRule') || forceSaved) {
-      const saved = RepeatRule.restore(a, start, end);
+      const hasStoredDates = Array.isArray(a.dates);
+      const saved = forceSaved && hasStoredDates ? {dates:a.dates} : RepeatRule.restore(a, start, end);
       a.dates = saved.dates;
-      if (!forceSaved && a.cycle === 'week' && saved.weekdays.length) {
+      if (!forceSaved && (saved.overrides || !hasStoredDates) && saved.weekdays.length) {
         a.repeatEditor = weeklyEditor(saved.weekdays);
+        a.repeatEditor.overrides = saved.overrides ?? {};
       } else {
         // 月規則只保存週期與日期。週規律不符時保留星期選項入口，但不預選分頁。
         const rule = {kind:a.cycle === 'month' ? 'month' : 'unset', weekdays:[]};
@@ -511,7 +513,11 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
         edit.conflict=false;edit.confirmed=false;await render({localGoalEdit:true});toast('已載入最新標準；保留你的修改，請重新核對摘要與日期。');return;
       }
       if(action==='cancel-review'){edit=null;state.dirty=false;await render({localGoalEdit:true});return;} // 明確取消回顧不修改正式資料。
-      if(['extend','setup','schedule','end'].includes(action)){const id=state.route.split('?')[0].split('/')[1],g=await api('/goals/'+id);viewed=g;edit={id,decision:action,today:g.today||today(),revision:g.revision,originals:g.actions,deadline:action==='schedule'?g.deadline:'',actions:g.actions.map(a=>({...a,next_quantity:futureQuantity(a,g.today),dates:a.dates,weekdays:[...a.weekdays],cursor:g.today||today()}))};if(g.deadline && repeatEditorEnabled()) edit.actions.forEach(a => editorFor(a, g.start_date || edit.today, g.deadline));
+      if(['extend','setup','schedule','end'].includes(action)){const id=state.route.split('?')[0].split('/')[1],g=await api('/goals/'+id);viewed=g;edit={id,decision:action,today:g.today||today(),revision:g.revision,originals:g.actions,deadline:action==='schedule'?g.deadline:'',actions:g.actions.map(a=>({...a,next_quantity:futureQuantity(a,g.today),dates:a.dates,weekdays:[...a.weekdays],cursor:g.today||today()}))};if(g.deadline && repeatEditorEnabled()) edit.actions.forEach(a => {
+          // 已存日期只在可編輯範圍還原例外，舊星期資料沿用原期間展開。
+          const start = Array.isArray(a.dates) ? edit.today : g.start_date || edit.today;
+          editorFor(a, start, g.deadline);
+        });
         state.dirty=false;await render({localGoalEdit:true});return;} // 從已確認狀態建立本次編輯。
       const position=window.scrollY;const reviewing=target.dataset.mode==='review',context=reviewing?edit:load(),a=context.actions[Number(target.dataset.index)],start=reviewing?edit.today:today(),end=context.deadline; // 每個操作限定自己的習慣。
       if(reviewing){edit.openHabit=Number(target.dataset.index);edit.confirmed=false;} // 日期重繪不跳回第一個習慣。

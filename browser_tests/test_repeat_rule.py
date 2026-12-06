@@ -21,8 +21,8 @@ def mount_editor(page, mode, start, end, saved=None):
       <link rel="stylesheet" href="/static/styles.css">
       <link rel="stylesheet" href="/static/goals.css?v=20261206g">
       <script src="/static/schedule-model.js" defer></script>
-      <script src="/static/repeat-rule.js?v=20261206" defer></script>
-      <script src="/static/goals.js?v=20261206g" defer></script>
+      <script src="/static/repeat-rule.js?v=20261206h" defer></script>
+      <script src="/static/goals.js?v=20261206h" defer></script>
       </head><body><main class="card"><div id="fixture"></div></main></body></html>
     '''))
     page.goto(fixture)
@@ -283,7 +283,7 @@ def test_onboarding_persists_expanded_dates_and_reopens_without_month_rule(page)
 
 def test_saved_dates_preserved_until_rule_selection_or_confirmation(page):
     editor = mount_editor(page, 'schedule', '2027-05-01', '2027-05-10',
-                          {'dates': ['2027-05-03'], 'cycle': 'week', 'weekdays': [0]})
+                          {'dates': ['2027-05-03']})
 
     def button(name):
         return editor.get_by_role('button', name=name, exact=True)
@@ -400,7 +400,11 @@ def test_reopen_and_save_goal_preserves_monthly_manual_dates(page, entry):
     page.goto(BASE + '/#goal/' + goal['id'])
     page.get_by_role('button', name='調整未來安排', exact=True).click()
     form = page.locator('#goal-review-form')
-    expect(form.locator('.gj-calendar').first.get_by_role('status')).to_contain_text('目前依已存日期安排')
+    editor = form.locator('.gj-calendar').first
+    expect(editor.get_by_role('status')).to_contain_text('目前依已存日期安排')
+    expect(editor.get_by_role('button', name='每月', exact=True)).to_have_attribute('aria-pressed', 'true')
+    for label in ('每週', '固定日期', '第 N 個週幾'):
+        expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', 'false')
     form.locator('input[name=confirmed]').check()
     with page.expect_response(lambda response: response.url == goal_url + '/review'
                               and response.request.method == 'POST') as saved:

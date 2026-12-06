@@ -1,5 +1,11 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-06 LWP-26 1206f
+
+- 重開週規則的 Node 回歸測試實作前 20 passed／5 failed，失敗涵蓋星期、快捷與例外還原。修正後全套前端 Node 共 10 檔，138 passed／0 failed／0 skipped。紀錄於 `/workspace/lw-candidate-notes/node-all-frontend-1206f.log`。
+- `browser_tests/test_repeat_rule_whitelist.py::test_registered_whitelist_restores_weekly_exclusion_on_reopen` 已通過：重開選中每週一、三、五，10/28 顯示 ✕，直接保存後 dates 仍為 2026-10-30、2026-11-02、2026-11-04。每月案例維持 fallback。Browser core 105 passed、1 skipped；SQLite pytest 920 passed、104 skipped、1 xfailed。
+- 390×844 白名單走查與自檢見 `/workspace/lw-candidate-notes/self-audit-1206f.md`，重開截圖 `shots-1206f/cand1206f_wl_13*.png`、`cand1206f_wl_14_*.png`、`whitelist-reopened-editor.png`。[重複規則規格](REPEAT_RULE_SPEC.md)
+
 ## 2026-12-06 LWP-26 1206e
 
 - 實作前 `node tests/frontend_repeat_rule.cjs` 為 19 passed／2 failed，失敗涉及快捷選取與每日摘要。修正後以 `export LIFEWORLD_NODE=$(which node); for f in tests/frontend_*.cjs; do "$LIFEWORLD_NODE" "$f"; done` 執行 10 檔，134 passed／0 failed／0 skipped。紀錄於 `/workspace/lw-candidate-notes/node-all-frontend-1206e.log`。

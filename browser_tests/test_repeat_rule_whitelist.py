@@ -60,8 +60,8 @@ def whitelist_base(tmp_path):
                 server.wait()
 
 
-def test_registered_whitelist_weekly_exclusion_round_trip(whitelist_base, page):
-    """例外物化為日期後，重開只顯示已存日期，週規則及排除記號無法還原。"""
+def test_registered_whitelist_restores_weekly_exclusion_on_reopen(whitelist_base, page):
+    """重開還原每週一、三、五與手動排除，直接保存保留原日期。"""
     base = whitelist_base
     page.set_viewport_size({'width': 390, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
@@ -131,12 +131,14 @@ def test_registered_whitelist_weekly_exclusion_round_trip(whitelist_base, page):
     page.goto(f'{base}/#goal/{goal_id}')
     page.get_by_role('button', name='調整未來安排', exact=True).click()
     editor = page.get_by_role('region', name='閱讀・重複規則', exact=True)
-    expect(editor.get_by_role('status')).to_have_text('目前依已存日期安排 · 整段期間安排 3 天')
-    for label in ('每週', '每月', '星期一', '星期三', '星期五', '平日', '每天'):
+    expect(editor.get_by_role('status')).to_have_text('每週 一、三、五 · 整段期間安排 3 天')
+    for label in ('每週', '星期一', '星期三', '星期五'):
+        expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', 'true')
+    for label in ('每月', '星期二', '星期四', '星期六', '星期日', '平日', '每天'):
         expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', 'false')
     reopened = editor.get_by_role('button', name='2026-10-28', exact=True)
     expect(reopened).to_have_attribute('aria-pressed', 'false')
-    expect(reopened.locator('small')).to_have_text('○')
+    expect(reopened.locator('small')).to_have_text('✕')
     editor.locator('h3').evaluate("(heading) => heading.scrollIntoView({block:'start'})")
     page.screenshot(path=shots / 'whitelist-reopened-editor.png', animations='disabled')
 
@@ -148,3 +150,15 @@ def test_registered_whitelist_weekly_exclusion_round_trip(whitelist_base, page):
     expect(cells).to_have_count(2)
     november = cells.evaluate_all('(buttons) => buttons.map(button => button.dataset.date)')
     assert october + november == saved['dates']
+
+    form = page.locator('#goal-review-form')
+    form.locator('input[name=confirmed]').check()
+    goal_url = f'{base}/api/goals/{goal_id}'
+    with page.expect_response(lambda response: response.url == goal_url + '/review'
+                              and response.request.method == 'POST') as reviewed:
+        form.get_by_role('button', name='確認保存安排', exact=True).click()
+    assert reviewed.value.ok, reviewed.value.status
+    response = page.request.get(goal_url)
+    assert response.ok, response.status
+    saved_again = response.json()['actions'][0]
+    assert (saved_again['dates'], saved_again['cycle'], saved_again['weekdays']) == (expected, 'week', [0, 2, 4])

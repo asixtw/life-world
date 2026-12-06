@@ -47,6 +47,19 @@ test('舊星期資料可展開，保存日期優先且只在完整相符時推�
   assert.deepEqual(restore({ dates:[], weekdays:[0] }, start, end), { dates:[], weekdays:[] });
 });
 
+test('保存的每週規則還原排除與加入，重算仍得到同一份日期', () => {
+  const start = '2027-05-04', end = '2027-05-17';
+  const dates = ['2027-05-03', '2027-05-10', '2027-05-11'];
+  const restored = restore({cycle:'week', weekdays:[0], dates}, start, end);
+  assert.deepEqual(restored, {dates, weekdays:[0], overrides:{'2027-05-11':true, '2027-05-17':false}});
+  assert.deepEqual(expand({kind:'week', weekdays:restored.weekdays}, start, end, restored.overrides),
+    dates.filter(value => value >= start));
+  assert.deepEqual(restore({cycle:'week', weekdays:[0], dates:[]}, start, end),
+    {dates:[], weekdays:[0], overrides:{'2027-05-10':false, '2027-05-17':false}});
+  assert.deepEqual(restore({cycle:'month', weekdays:[0], dates:['2027-05-10']}, start, '2027-05-10'),
+    {dates:['2027-05-10'], weekdays:[]});
+});
+
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
@@ -120,10 +133,43 @@ test('延長顯示原日期且只修改今天起的安排，休息日沿用相�
   assert.match(draw(), /data-date="2027-05-03"[^>]*aria-description="手動排除，再點一次還原"[^>]*><span>3<\/span><small aria-hidden="true">✕<\/small>/);
 });
 
-test('無法還原的日期，週快捷與星期需確認且確認後清除原例外', () => {
+test('重開每週編輯器立即顯示例外，還原單日只更新今天起的日期', () => {
+  const {calendar, changeCalendar} = loadEditor();
+  const start = '2027-05-04', end = '2027-05-17';
+  const dates = ['2027-05-03', '2027-05-10', '2027-05-11'];
+  const habit = {cycle:'week', weekdays:[0], dates:[...dates]};
+  const html = calendar(habit, 0, start, end, 'review');
+  assert.equal(habit.repeatEditor.savedDates, null);
+  assert.deepEqual({...habit.repeatEditor.overrides}, {'2027-05-11':true, '2027-05-17':false});
+  assert.match(html, /每週 一 · <span class="gj-period-count">整段期間安排 3 天/);
+  assert.match(html, /data-gj="cycle-week"[^>]*aria-pressed="true"/);
+  assert.match(html, /data-gj="weekday"[^>]*data-day="0" aria-pressed="true"/);
+  assert.match(html, /data-date="2027-05-10"[^>]*aria-pressed="true"[^>]*>.*>●</);
+  assert.match(html, /data-date="2027-05-11"[^>]*aria-pressed="true"[^>]*>.*>\+</);
+  assert.match(html, /data-date="2027-05-17"[^>]*aria-pressed="false"[^>]*>.*>✕</);
+  assert.deepEqual(Array.from(habit.dates), dates);
+  changeCalendar({dataset:{gj:'toggle-day', date:'2027-05-03'}}, habit, start, end, true);
+  assert.deepEqual(Array.from(habit.dates), dates);
+  changeCalendar({dataset:{gj:'toggle-day', date:'2027-05-17'}}, habit, start, end, true);
+  assert.deepEqual(Array.from(habit.dates), [...dates, '2027-05-17']);
+});
+
+for (const [label, weekdays, action] of [
+  ['平日', [0,1,2,3,4], 'weekdays'], ['每天', [0,1,2,3,4,5,6], 'daily'],
+]) {
+  test('重開還原快捷選取：' + label, () => {
+    const {calendar} = loadEditor();
+    const habit = {cycle:'week', weekdays, dates:['2027-05-03']};
+    const html = calendar(habit, 0, '2027-05-01', '2027-05-10');
+    assert.match(html, new RegExp('data-gj="' + action + '"[^>]*aria-pressed="true"'));
+    assert.ok(html.includes(label + ' ·'));
+  });
+}
+
+test('只有已存日期的舊資料，套用週快捷與星期須確認並清除原例外', () => {
   const {calendar, changeCalendar} = loadEditor();
   const start = '2027-05-01', end = '2027-05-10';
-  const habit = {cycle:'week', weekdays:[0], dates:['2027-05-03']};
+  const habit = {dates:['2027-05-03']};
   const draw = () => calendar(habit, 0, start, end);
   const click = (gj, attrs = {}) => changeCalendar({dataset:{gj, ...attrs}}, habit, start, end);
   assert.doesNotMatch(draw(), /data-gj="cycle-week"[^>]*aria-pressed="true"/);
@@ -412,7 +458,7 @@ for (const enabled of [true, false]) {
   });
 }
 
-test('舊曆變更後切回新編輯器，優先核對最新日期', () => {
+test('舊曆變更後切回新編輯器，依已存星期與最新日期還原排除', () => {
   const state = {me:{repeat_rule_editor:false}};
   const {calendar, changeCalendar, weeklyEditor} = loadEditor(state);
   const start = '2027-05-03', end = '2027-05-10';
@@ -420,8 +466,7 @@ test('舊曆變更後切回新編輯器，優先核對最新日期', () => {
   changeCalendar({dataset:{gj:'toggle-day', date:end}}, habit, start, end);
   state.me.repeat_rule_editor = true;
 
-  assert.match(calendar(habit, 0, start, end), /目前依已存日期安排/);
-  changeCalendar({dataset:{gj:'daily'}}, habit, start, end);
-  assert.match(calendar(habit, 0, start, end), /會重算今天起的安排/);
+  assert.match(calendar(habit, 0, start, end), /每週 一 ·/);
+  assert.equal(habit.repeatEditor.overrides[end], false);
   assert.deepEqual(Array.from(habit.dates), [start]);
 });

@@ -35,14 +35,30 @@ const RepeatRule = (() => {
 
   function restore(action, start, end) {
     const stored = action.dates;
-    // 保存的日期清單優先。只有舊資料完全缺少日期時，才沿用舊星期設定。
+    const storedWeekdays = [...new Set(action.weekdays ?? [])].sort();
+    // 只有舊資料缺少日期清單時，才用星期直接產生日期。
     if (!Array.isArray(stored)) {
-      const weekdays = [...new Set(action.weekdays ?? [])].sort();
-      return { dates:weekdays.length ? expand({ kind:'week', weekdays }, start, end) : [], weekdays };
+      return {
+        dates:storedWeekdays.length ? expand({kind:'week', weekdays:storedWeekdays}, start, end) : [],
+        weekdays:storedWeekdays,
+      };
     }
     const dates = [...new Set(stored)].sort();
     const inRange = dates.filter(value => value >= start && value <= end);
-    if (!inRange.length) return { dates, weekdays:[] };
+    if (action.cycle === 'week' && storedWeekdays.length) {
+      // 規則欄位決定基本安排，明確保存的日期（含空清單）決定例外。
+      const planned = new Set(expand({kind:'week', weekdays:storedWeekdays}, start, end));
+      const selected = new Set(inRange);
+      const overrides = {};
+      for (const value of planned) {
+        if (!selected.has(value)) overrides[value] = false;
+      }
+      for (const value of selected) {
+        if (!planned.has(value)) overrides[value] = true;
+      }
+      return {dates, weekdays:storedWeekdays, overrides};
+    }
+    if (action.cycle === 'month' || !inRange.length) return { dates, weekdays:[] };
     const weekdays = [...new Set(inRange.map(weekday))].sort();
     // 已存日期都屬於這組星期。算出期間內理應有幾天，即可檢查是否有漏排。
     const days = (day(end) - day(start)) / 86400000 + 1;
