@@ -38,8 +38,9 @@ def encoded(value):  # 以穩定鍵序序列化 JSON，供指紋與資料保存�
 
 
 class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperiencesMixin, ConfirmTargetsMixin, GoalsMixin, ConnectionsMixin, PeopleMixin):  # 各模組共用既有交易與帳本。
-    def __init__(self, db, policy, clock=None, assistant=None):  # 注入資料庫、設定、時鐘與整理提供者
+    def __init__(self, db, policy, clock=None, assistant=None, *, settings=None):  # 注入資料庫、設定、時鐘與整理提供者
         self.relation_source_store = relation_sources.default_store(getattr(db, 'backend', 'sqlite'))
+        self.settings = settings
         self.db = db  # 保存「self.db」供後續驗證或回傳使用
         self.policy = policy  # 保存「self.policy」供後續驗證或回傳使用
         self.clock = clock or (lambda: datetime.now(timezone.utc))  # 保存「self.clock」供後續驗證或回傳使用
@@ -73,6 +74,12 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
     def public_user(self, user, csrf=None):  # 回傳公開帳號與伺服器當地日期。
         result = {k: user[k] for k in ('status', 'username', 'name', 'bio', 'timezone')}  # 準備本次操作的回傳資料
         result.update(owner_id=user['id'], lumi_hatched=bool(user['hatched_at']))  # 合併本次明確設定的欄位
+        settings = self.settings
+        result['repeat_rule_editor'] = settings is not None and (
+            settings.repeat_rule_editor == 'all' or
+            (settings.repeat_rule_editor == 'test' and user['status'] == 'registered' and
+             user['username'] in settings.test_login_usernames)
+        )
         result['server_now'] = self.now().isoformat()  # 與經歷禁止未來時間使用同一權威時鐘，僅新增唯讀metadata。
         result['today'] = self.now().astimezone(ZoneInfo(user['timezone'])).date().isoformat()  # 建立草稿與截止日依伺服器判定。
         if csrf:  # 依目前條件選擇下一步處理分支

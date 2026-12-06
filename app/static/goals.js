@@ -12,7 +12,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     if(draftOwner === state.me.owner_id && draft) return draft; // 同帳號繼續目前編輯。
     draftOwner = state.me.owner_id; // 避免換帳號沿用畫面資料。
     try {draft=JSON.parse(localStorage.getItem(key()));} catch {draft=null;} // 儲存不可用時仍可暫存於記憶體。
-    if(!draft || !Array.isArray(draft.actions) || draft.actions.length!==3) draft={request_id:newId(),step:0,title:'',outcome:'',deadline:'',start_date:today(),actions:[0,1,2].map(()=>({title:'',unit:'次',per_occurrence:'1',weekdays:[],dates:[],cycle:'week'}))}; // 不預填截止日或安排。
+    if(!draft || !Array.isArray(draft.actions) || draft.actions.length!==3) draft={request_id:newId(),step:0,title:'',outcome:'',deadline:'',start_date:today(),actions:[0,1,2].map(()=>({title:'',unit:'次',per_occurrence:'1',weekdays:[],dates:[],cycle:'week',repeatEditor:weeklyEditor([])}))}; // 不預填截止日或安排。
     return draft; // 只有正式提交成功才清除。
   } // 結束草稿讀取。
   function save() { // 即時保留名稱、步驟與日期。
@@ -35,30 +35,99 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
   } // 結束摘要。
   const repeatNames = ['一','二','三','四','五','六','日'];
 
-  function weeklyEditor(weekdays, savedDates = null) {
-    return {rule:{kind:'week', weekdays}, weekly:weekdays, savedDates, overrides:{}};
+  function repeatEditorEnabled() {
+    return typeof state === 'undefined' || !state.me || state.me.repeat_rule_editor === true;
   }
 
-  function editorFor(a, start, end) {
-    if (!a.repeatEditor) {
+  const weekday = value => (day(value).getUTCDay() + 6) % 7;
+
+  function legacyCalendar(a, index, start, end, context) {
+    const cursor = a.cursor || start;
+    const monthly = a.cycle !== 'week';
+    const first = monthly ? cursor.slice(0, 7) + '-01' : add(cursor, -weekday(cursor));
+    const last = monthly ? first.slice(0, 8) + RepeatRule.monthLength(first) : add(first, 6);
+    const attrs = `data-mode="${context}" data-index="${index}"`;
+    const cells = allDays(first, last).map(value => {
+      const available = value >= start && value <= end;
+      const selected = a.dates.includes(value);
+      return `<button type="button" class="gj-day ${selected ? 'selected' : ''}" data-gj="toggle-day" ${attrs} data-date="${value}" aria-label="${value}" aria-pressed="${selected}" ${available ? '' : 'disabled'}><span>${Number(value.slice(-2))}</span><small>${selected ? '已安排' : '－'}</small></button>`;
+    }).join('');
+    const quickPick = a.weekdays.length ? ' · 星期快選：' + a.weekdays.map(i => repeatNames[i]).join('、') : '';
+    return `<section class="gj-calendar gj-legacy-calendar" aria-label="習慣日期安排">
+      <div class="button-row">
+        <button type="button" class="${monthly ? 'primary' : 'secondary'}" data-gj="cycle-month" ${attrs} aria-pressed="${monthly}">按月檢視</button>
+        <button type="button" class="${monthly ? 'secondary' : 'primary'}" data-gj="cycle-week" ${attrs} aria-pressed="${!monthly}">按週檢視</button>
+      </div>
+      <p class="small muted">星期快選套用目標期間內的日期，再點日期格單獨調整。安排不代表已完成。</p>
+      <div class="gj-weekdays">${repeatNames.map((name, i) =>
+        `<button type="button" class="secondary" data-gj="weekday" ${attrs} data-day="${i}" aria-label="星期${name}" aria-pressed="${a.weekdays.includes(i)}">${name}</button>`).join('')}</div>
+      <div class="button-row space-top">
+        <button type="button" class="secondary" data-gj="weekdays" ${attrs}>平日</button>
+        <button type="button" class="secondary" data-gj="daily" ${attrs}>每天</button>
+        <button type="button" class="text-button" data-gj="clear" ${attrs}>清除安排</button>
+      </div>
+      <div class="gj-month-title">
+        <button type="button" class="text-button" data-gj="previous-period" ${attrs} aria-label="上一段日期" ${first <= start ? 'disabled' : ''}>←</button>
+        <b tabindex="-1">${monthly ? first.slice(0, 7) : first + ' ～ ' + last}</b>
+        <button type="button" class="text-button" data-gj="next-period" ${attrs} aria-label="下一段日期" ${last >= end ? 'disabled' : ''}>→</button>
+      </div>
+      <div class="gj-date-grid">${monthly ? '<span aria-hidden="true"></span>'.repeat(weekday(first)) : ''}${cells}</div>
+      <p class="gj-schedule-summary" role="status">${esc(summary(a) + quickPick)}</p>
+    </section>`;
+  }
+
+  function changeLegacyCalendar(target, a, start, end, reviewing) {
+    const {gj:action, date, day:raw} = target.dataset;
+    if (action === 'cycle-week' || action === 'cycle-month') {
+      // 舊編輯器的週期只控制檢視，切換時保留已選日期。
+      a.cycle = action === 'cycle-week' ? 'week' : 'month';
+    } else if (action === 'previous-period' || action === 'next-period') {
+      const direction = action === 'next-period' ? 1 : -1;
+      const cursor = a.cursor || start;
+      a.cursor = a.cycle === 'week' ? add(cursor, 7 * direction) :
+        HabitScheduleModel.shift(cursor.slice(0, 7), direction) + '-01';
+    } else if (action === 'toggle-day') {
+      if (date && date >= start && date <= end) {
+        a.dates = a.dates.includes(date) ? a.dates.filter(value => value !== date) : [...a.dates, date].sort();
+      }
+    } else if (['weekday', 'weekdays', 'daily', 'clear'].includes(action)) {
+      a.weekdays = ruleAfterAction(action, raw, null, a.weekdays).weekdays;
+      const past = reviewing ? a.dates.filter(value => value < start) : [];
+      a.dates = [...past, ...allDays(start, end).filter(value => a.weekdays.includes(weekday(value)))];
+    }
+  }
+
+  function weeklyEditor(weekdays) {
+    const rule = {kind:'week', weekdays};
+    return {rule, baseRule:rule, weekly:weekdays, savedDates:null, overrides:{}};
+  }
+
+  function editorFor(a, start, end, preserveDates = false) {
+    // 日期範圍改變時凍結既有安排，避免舊規則自動補到新增日期。
+    const forceSaved = preserveDates || Boolean(a.repeatEditor?.end && a.repeatEditor.end !== end);
+    if (!a.repeatEditor || !Object.hasOwn(a.repeatEditor, 'baseRule') || forceSaved) {
       const saved = RepeatRule.restore(a, start, end);
       a.dates = saved.dates;
-      a.repeatEditor = weeklyEditor(saved.weekdays, saved.dates);
+      if (!forceSaved && a.cycle === 'week' && saved.weekdays.length) {
+        a.repeatEditor = weeklyEditor(saved.weekdays);
+      } else {
+        // 月規則只保存週期與日期。週規律不符時保留星期選項入口，但不預選分頁。
+        const rule = {kind:a.cycle === 'month' ? 'month' : 'unset', weekdays:[]};
+        a.repeatEditor = {rule, baseRule:null, weekly:[], savedDates:saved.dates, overrides:{}};
+      }
     }
+    a.repeatEditor.end = end;
     return a.repeatEditor;
   }
 
-  function repeatSummary(rule, savedOnly) {
+  function repeatSummary(rule) {
+    if (!rule) return '目前依已存日期安排';
     if (rule.kind === 'week') {
-      if (savedOnly && !rule.weekdays.length) return '目前依已存日期安排';
-      if (!rule.weekdays.length) return '每週：請選星期幾';
-      return '每週 ' + rule.weekdays.map(i => repeatNames[i]).join('、') + (savedOnly ? '（依現有日期）' : '');
+      return rule.weekdays.length ? '每週 ' + rule.weekdays.map(i => repeatNames[i]).join('、') : '每週：請選星期幾';
     }
     if (rule.kind === 'date') {
-      if (rule.date === 'last') return '每月最後一天';
-      return rule.date ? `每月 ${rule.date} 號` : '每月：請選固定日期';
+      return rule.date === 'last' ? '每月最後一天' : `每月 ${rule.date} 號`;
     }
-    if (!rule.ordinal || rule.weekday == null) return '每月：請選第幾個和星期幾';
     const position = rule.ordinal === 'last' ? '最後一個' : `第 ${rule.ordinal} 個`;
     return `每月${position} 週${repeatNames[rule.weekday]}`;
   }
@@ -67,10 +136,9 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     function choice(action, label, active, value, accessibleName = label) {
       return `<button type="button" class="secondary" data-gj="${action}" ${attrs} data-day="${value}" aria-pressed="${active}" aria-label="${accessibleName}">${label}</button>`;
     }
-    const week = rule.kind === 'week';
     const weekdays = (action, selected) => `<div class="gj-weekdays" role="group" aria-label="星期幾">${repeatNames.map((name, i) =>
       choice(action, name, selected(i), i, '星期' + name)).join('')}</div>`;
-    if (week) {
+    if (rule.kind === 'week' || rule.kind === 'unset') {
       return weekdays('weekday', i => rule.weekdays.includes(i)) +
         `<div class="button-row gj-shortcuts"><span class="small">快捷套用</span><button type="button" class="secondary gj-shortcut" data-gj="weekdays" ${attrs}>平日</button><button type="button" class="secondary gj-shortcut" data-gj="daily" ${attrs}>每天</button></div>`;
     }
@@ -80,13 +148,15 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
         choice('fixed-date', i + 1, rule.date === i + 1, i + 1, `${i + 1} 號`)).join('')}
         ${choice('fixed-date', '最後一天', rule.date === 'last', 'last')}</div>`;
     }
-    return kinds + `<div class="button-row gj-ordinals" role="group" aria-label="第幾個">${[1,2,3,4,'last'].map(value =>
+    if (rule.kind !== 'ordinal') return kinds;
+    return kinds + `<div class="gj-ordinals" role="group" aria-label="第幾個">${[1,2,3,4,'last'].map(value =>
       choice('ordinal', value === 'last' ? '最後一個' : `第 ${value} 個`, rule.ordinal === value, value)).join('')}</div>` +
       weekdays('ordinal-weekday', i => rule.weekday === i);
   }
 
   function calendar(a, index, start, end, context = 'wizard', mode = 'schedule') {
-    const {rule, savedDates, overrides} = editorFor(a, start, end);
+    if (!repeatEditorEnabled()) return legacyCalendar(a, index, start, end, context);
+    const {rule, baseRule, overrides, pending} = editorFor(a, start, end);
     const month = HabitScheduleModel.initial({start, end:end >= start ? end : start, today:a.cursor || start}, []);
     const first = month + '-01', length = RepeatRule.monthLength(first);
     const last = month + '-' + length;
@@ -105,18 +175,26 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
         override === false ? '手動排除，再點一次還原' : selected ? selectedDetail : unselectedDetail;
       return `<button type="button" class="gj-day ${selected?'selected':''} ${override === false?'gj-excluded':''} ${override === true?'gj-added':''}" data-gj="toggle-day" ${attrs} data-date="${value}" aria-label="${value}" aria-description="${detail}" aria-pressed="${selected}" ${available?'':'disabled'}><span>${Number(value.slice(-2))}</span><small aria-hidden="true">${marker}</small></button>`;
     }).join('');
-    const monthly = rule.kind !== 'week';
-    const missingDate = rule.kind === 'date' && Number.isInteger(rule.date) && rule.date > length;
-    const count = a.dates.filter(value => value >= start && value <= end).length;
+    const monthly = ['month', 'date', 'ordinal'].includes(rule.kind);
+    const missingDate = baseRule?.kind === 'date' && Number.isInteger(baseRule.date) && baseRule.date > length;
+    const count = a.dates.filter(value => value <= end && (context === 'review' || value >= start)).length;
+    const confirmation = pending ? `<div class="callout gj-calendar-confirmation" role="group" aria-label="確認變更安排">
+      <p role="alert">${pending.action === 'clear' ?
+        (mode === 'rest' ? '這會清空這段休息日安排，確定要繼續嗎？' : '這會清空這段安排，確定要繼續嗎？') :
+        '會重算今天起的安排，原例外不保留'}</p>
+      <div class="button-row"><button type="button" class="primary" data-gj="confirm-calendar" ${attrs}>確定</button>
+      <button type="button" class="secondary" data-gj="cancel-calendar" ${attrs}>取消</button></div>
+    </div>` : '';
     return `<section class="gj-calendar" aria-label="${title}">
       <h3>${title}</h3>
       <div class="button-row gj-repeat-kinds" role="group" aria-label="重複週期">
-        <button type="button" class="${monthly?'secondary':'primary'}" data-gj="cycle-week" ${attrs} aria-pressed="${!monthly}">每週</button>
-        <button type="button" class="${monthly?'primary':'secondary'}" data-gj="cycle-month" ${attrs} aria-pressed="${monthly}">每月</button>
+        <button type="button" class="secondary" data-gj="cycle-week" ${attrs} aria-pressed="${rule.kind === 'week'}">每週</button>
+        <button type="button" class="secondary" data-gj="cycle-month" ${attrs} aria-pressed="${monthly}">每月</button>
       </div>
       ${repeatChoices(rule, attrs)}
-      <p class="gj-schedule-summary" role="status">${repeatSummary(rule, savedDates !== null && savedDates.length > 0)} · ${mode === 'rest' ? '休息' : '安排'} ${count} 天</p>
-      ${missingDate ? `<p class="gj-month-note">這個月沒有 ${rule.date} 號，不會安排；想每月都有，請改選「最後一天」。</p>` : ''}
+      ${confirmation}
+      <p class="gj-schedule-summary" role="status">${repeatSummary(baseRule)} · 整段期間${mode === 'rest' ? '休息' : '安排'} ${count} 天</p>
+      ${missingDate ? `<p class="gj-month-note">這個月沒有 ${baseRule.date} 號，不會安排；想每月都有，請改選「最後一天」。</p>` : ''}
       <div class="gj-month-title">
         <button type="button" class="text-button" data-gj="previous-period" ${attrs} aria-label="上一個月" ${first<=start?'disabled':''}>←</button>
         <b tabindex="-1">${month.replace('-', ' 年 ')} 月</b>
@@ -124,48 +202,64 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       </div>
       <div class="gj-date-grid" aria-hidden="true">${repeatNames.map(name => `<span>${name}</span>`).join('')}</div>
       <div class="gj-date-grid">${cells}</div>
-      <p class="small gj-legend">● ${selectedDetail}　+ 額外加入　✕ 手動排除<br>點日期加入或排除，再點一次還原。${mode === 'rest' ? '' : '安排不代表已完成。'}</p>
+      <p class="small gj-legend">● ${selectedDetail}　○ ${unselectedDetail}　+ 額外加入　✕ 手動排除<br>點日期加入或排除，再點一次還原。${mode === 'rest' ? '' : '安排不代表已完成。'}</p>
       <button type="button" class="text-button" data-gj="clear" ${attrs}>${mode === 'rest' ? '清除休息日' : '清除安排'}</button>
     </section>`;
   }
 
   function changeCalendar(target, a, start, end, reviewing = false) {
+    if (!repeatEditorEnabled()) return changeLegacyCalendar(target, a, start, end, reviewing);
     const {gj:action, date, day:raw} = target.dataset;
     const editor = editorFor(a, start, end);
+    const pending = editor.pending;
+    delete editor.pending;
+    if (action === 'cancel-calendar' || (action === 'confirm-calendar' && !pending)) return;
     if (action === 'previous-period' || action === 'next-period') {
       const month = HabitScheduleModel.initial({start, end, today:a.cursor || start}, []);
       a.cursor = HabitScheduleModel.shift(month, action === 'next-period' ? 1 : -1) + '-01';
       return;
     }
 
-    let {rule, savedDates} = editor;
+    let {baseRule, savedDates} = editor;
     let overrides = {...editor.overrides};
-    const baseHas = value => savedDates === null ? RepeatRule.matches(rule, value) : savedDates.includes(value);
+    const baseHas = value => savedDates === null ? RepeatRule.matches(baseRule, value) : savedDates.includes(value);
     if (action === 'toggle-day') {
       if (!date || date < start || date > end) return;
       if (overrides[date] !== undefined) delete overrides[date];
       else overrides[date] = !baseHas(date);
     } else {
-      const result = ruleAfterAction(action, raw, rule, editor.weekly);
-      if (!result) return;
-      rule = result;
-      savedDates = null; // 明確套用新規則才取代已存清單。
-      if (action === 'clear') overrides = {};
-      // 例外若與新規則一致，改回一般規則日期，避免再次點擊時沒有可見變化。
+      const confirmed = action === 'confirm-calendar';
+      const requested = confirmed ? pending.action : action;
+      const rule = ruleAfterAction(requested, confirmed ? pending.raw : raw, editor.rule, editor.weekly);
+      if (!rule) return;
+      const replacingSaved = savedDates !== null && rule.kind === 'week' && requested !== 'cycle-week';
+      if (!confirmed && (requested === 'clear' || replacingSaved)) {
+        editor.pending = {action:requested, raw};
+        return;
+      }
+      editor.rule = rule;
+      // 尚未選完時保留目前日期。切回曾經套用的完整週規則可直接復原該快選。
+      const selectingWeek = requested === 'cycle-week' &&
+        (savedDates !== null || baseRule?.kind === 'week' || !rule.weekdays.length);
+      if (selectingWeek || ['cycle-month', 'month-date', 'month-ordinal'].includes(requested) ||
+          (rule.kind === 'ordinal' && (rule.ordinal == null || rule.weekday == null))) return;
+
+      baseRule = rule;
+      savedDates = null;
+      if (requested === 'clear' || replacingSaved) overrides = {};
+      // 以新規則比對例外。新規則本來就安排的額外日期會回到一般標記。
       for (const value of Object.keys(overrides)) {
         if (overrides[value] === baseHas(value)) delete overrides[value];
       }
-    }
-    const past = reviewing ? a.dates.filter(value => value < start) : [];
-    const future = savedDates === null ? RepeatRule.expand(rule, start, end, overrides) :
-      [...new Set([...savedDates, ...Object.keys(overrides)])].filter(value =>
-        value >= start && value <= end && (overrides[value] ?? baseHas(value))).sort();
-    Object.assign(editor, {rule, savedDates, overrides});
-    if (action !== 'toggle-day') {
       a.cycle = rule.kind === 'week' ? 'week' : 'month';
       a.weekdays = rule.kind === 'week' ? rule.weekdays : [];
       if (rule.kind === 'week') editor.weekly = rule.weekdays;
     }
+    const past = reviewing ? a.dates.filter(value => value < start) : [];
+    const future = savedDates === null ? RepeatRule.expand(baseRule, start, end, overrides) :
+      [...new Set([...savedDates, ...Object.keys(overrides)])].filter(value =>
+        value >= start && value <= end && (overrides[value] ?? baseHas(value))).sort();
+    Object.assign(editor, {baseRule, savedDates, overrides});
     a.dates = [...past, ...future];
   }
 
@@ -173,7 +267,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     const value = raw === 'last' ? raw : Number(raw);
     switch (action) {
       case 'cycle-week': return rule.kind === 'week' ? null : {kind:'week', weekdays:weekly};
-      case 'cycle-month': return rule.kind === 'week' ? {kind:'date', date:null} : null;
+      case 'cycle-month': return ['month', 'date', 'ordinal'].includes(rule.kind) ? null : {kind:'date', date:null};
       case 'month-date': return rule.kind === 'date' ? null : {kind:'date', date:null};
       case 'month-ordinal': return rule.kind === 'ordinal' ? null : {kind:'ordinal', ordinal:null, weekday:null};
       case 'fixed-date': return {kind:'date', date:value};
@@ -191,7 +285,9 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
   function calendarFocus(host, target) {
     const {gj, date, day:choice, index} = target.dataset;
     const selector = `[data-gj="${gj}"][data-index="${index}"]${date ? `[data-date="${date}"]` : ''}${choice ? `[data-day="${choice}"]` : ''}`;
-    const button = host.querySelector(selector);
+    const pending = host.querySelector(`[data-gj="confirm-calendar"][data-index="${index}"]`);
+    const button = pending || host.querySelector(selector) ||
+      (['confirm-calendar', 'cancel-calendar'].includes(gj) ? host.querySelector(`[data-gj="clear"][data-index="${index}"]`) : null);
     const focus = button?.disabled ? button.parentElement.querySelector('b') : button;
     focus?.focus({preventScroll:true});
   }
@@ -350,7 +446,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
   document.addEventListener('change',event=>{if(event.target.id==='review-deadline'&&edit){edit.deadline=event.target.value;
     // 調整期限時保留已排日期；新增期間由使用者重新套用規則或逐日安排。
     edit.actions.forEach(a => {
-      if (a.repeatEditor?.savedDates === null) delete a.repeatEditor;
+      if (repeatEditorEnabled() && edit.deadline) editorFor(a, viewed.start_date || edit.today, edit.deadline, true);
     });
     edit.confirmed=false;state.dirty=false;render({localGoalEdit:true}).catch(showError);}}); // 期限改變後重新顯示日期供確認。
   document.addEventListener('click',async event=>{ // 只處理明確標記的目標控制項。
@@ -373,7 +469,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
         edit.conflict=false;edit.confirmed=false;await render({localGoalEdit:true});toast('已載入最新標準；保留你的修改，請重新核對摘要與日期。');return;
       }
       if(action==='cancel-review'){edit=null;state.dirty=false;await render({localGoalEdit:true});return;} // 明確取消回顧不修改正式資料。
-      if(['extend','setup','schedule','end'].includes(action)){const id=state.route.split('?')[0].split('/')[1],g=await api('/goals/'+id);viewed=g;edit={id,decision:action,today:g.today||today(),revision:g.revision,originals:g.actions,deadline:action==='schedule'?g.deadline:'',actions:g.actions.map(a=>({...a,next_quantity:futureQuantity(a,g.today),dates:a.dates,weekdays:[...a.weekdays],cursor:g.today||today()}))};if(g.deadline) edit.actions.forEach(a => editorFor(a, g.start_date || edit.today, g.deadline));
+      if(['extend','setup','schedule','end'].includes(action)){const id=state.route.split('?')[0].split('/')[1],g=await api('/goals/'+id);viewed=g;edit={id,decision:action,today:g.today||today(),revision:g.revision,originals:g.actions,deadline:action==='schedule'?g.deadline:'',actions:g.actions.map(a=>({...a,next_quantity:futureQuantity(a,g.today),dates:a.dates,weekdays:[...a.weekdays],cursor:g.today||today()}))};if(g.deadline && repeatEditorEnabled()) edit.actions.forEach(a => editorFor(a, g.start_date || edit.today, g.deadline));
         state.dirty=false;await render({localGoalEdit:true});return;} // 從已確認狀態建立本次編輯。
       const position=window.scrollY;const reviewing=target.dataset.mode==='review',context=reviewing?edit:load(),a=context.actions[Number(target.dataset.index)],start=reviewing?edit.today:today(),end=context.deadline; // 每個操作限定自己的習慣。
       if(reviewing){edit.openHabit=Number(target.dataset.index);edit.confirmed=false;} // 日期重繪不跳回第一個習慣。

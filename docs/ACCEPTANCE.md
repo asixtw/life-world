@@ -1,5 +1,12 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-06 目標重複規則審核修正
+
+- Node 規則與編輯器 12 passed／0 failed。首次設定回歸 7 passed／0 failed。
+- 旗標、帳號、目標及既有來源限制的相關 pytest 42 passed／0 failed。沙箱內使用定時喚醒的事件迴圈執行程序內 TestClient。
+- Chromium 為 NOT RUN，已收集 10 個相關案例。390×844 版面及截圖待沙箱外驗收。
+- 已實作於分支 feat/repeat-rule，待 Boyi 驗收。[重複規則規格](REPEAT_RULE_SPEC.md)
+
 ## 2026-12-06 目標重複規則
 
 - Node 初始規則測試 0 passed／6 failed，實作後規則及編輯器 8 passed／0 failed。首次設定 Node 回歸 7 passed／0 failed。

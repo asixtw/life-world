@@ -59,7 +59,7 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
     if database is None and settings.backend == 'postgresql':
         from .postgres import PostgresDatabase
         database = PostgresDatabase(settings)
-    service = LifeWorld(database or Database(data_dir), policy, clock)
+    service = LifeWorld(database or Database(data_dir), policy, clock, settings=settings)
     limiter=AuthRateLimiter(settings,service.now)
     limiter.backend=service.db.backend
     if settings.access_mode=='public_alpha':service.db=AlphaDatabase(service.db,limiter)

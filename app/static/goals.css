@@ -12,6 +12,10 @@
   content: "✓" / "";
   margin-inline-end: .15em;
 }
+.gj-legacy-calendar .gj-weekdays button[aria-pressed="true"] {
+  background: var(--green);
+  border-color: var(--green);
+}
 .gj-weekdays [data-day="last"] { grid-column: span 3; }
 .gj-repeat-kinds, .gj-ordinals, .gj-shortcuts { margin-bottom: 8px; }
 .gj-shortcuts { align-items: center; margin-top: 8px; }
@@ -57,3 +61,29 @@
 .dashboard{grid-template-columns:minmax(0,1fr);min-width:0}
 .dashboard > *{min-width:0}
 .dashboard a.text-button{white-space:normal;max-width:100%;text-align:left;justify-content:flex-start}
+
+.gj-repeat-kinds button[aria-pressed="true"] {
+  background: #204B40;
+  border-color: #204B40;
+  color: #fff;
+}
+
+.gj-repeat-kinds button[aria-pressed="true"]::before {
+  content: "✓" / "";
+  margin-inline-end: .15em;
+}
+
+/* 390px 畫面保留五個順位同列，給「最後一個」多一點寬度。 */
+.gj-ordinals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(74px, 1.4fr);
+  gap: 4px;
+}
+
+.gj-ordinals button {
+  min-width: 0;
+  padding-inline: 2px;
+  font-size: 13px;
+  gap: 2px;
+  white-space: nowrap;
+}

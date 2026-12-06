@@ -2,7 +2,7 @@
 
 日期：2026-11-03。依 Boyi 本輪核准計畫，實作正式 App 與 Prototype 的唯讀月曆。[原始審查草案](team/goal-detail/HABIT_SCHEDULE_v0.3.md)保留原貌；本頁記錄本輪採用範圍及實際證據。
 
-2026-12-06 補記。目標的編輯流程新增重複規則及手動日期例外。已實作於分支 feat/repeat-rule，待 Boyi 驗收。[重複規則規格](REPEAT_RULE_SPEC.md)
+2026-12-06 補記。目標的編輯流程新增分頁加摘要、重複規則與手動日期例外，預設只對指定測試帳號開放。已實作於分支 feat/repeat-rule，待 Boyi 驗收。[重複規則規格](REPEAT_RULE_SPEC.md)
 
 ## 本輪行為
 

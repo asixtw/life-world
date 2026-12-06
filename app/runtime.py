@@ -123,6 +123,7 @@ class RuntimeSettings:
 
     google_client_id: str = ''  # 明確配置才啟用GIS；既有IAP部署預設不變。
     test_login_usernames: tuple = ()  # 既有授權測試帳密白名單，與Google共用Owner能力。
+    repeat_rule_editor: str = 'test'
     registration_enabled: bool = True
     password_login_enabled: bool = True
     access_mode: str = 'legacy'
@@ -145,6 +146,8 @@ class RuntimeSettings:
         return bool(self.test_login_usernames) or (self.alpha_login_enabled if self.access_mode=='public_alpha' else self.password_login_enabled)
 
     def __post_init__(self):
+        if self.repeat_rule_editor not in ('off', 'test', 'all'):
+            raise ValueError('LIFEWORLD_REPEAT_RULE_EDITOR must be off, test or all')
         if self.relation_source_store not in ('','legacy_jsonb','link_table'):
             raise ValueError('Unknown relation source store')
         if self.public_gate_closed and (self.business_enabled or self.google_client_id or self.test_login_usernames):
@@ -281,6 +284,7 @@ class RuntimeSettings:
                    write_origins=tuple(x.strip() for x in os.environ.get('LIFEWORLD_WRITE_ORIGINS','').split(',') if x.strip()),
                    google_client_id=os.environ.get('LIFEWORLD_GOOGLE_CLIENT_ID',''),
                    test_login_usernames=tuple(x.strip().lower() for x in os.environ.get('LIFEWORLD_TEST_LOGIN_USERNAMES','').split(',') if x.strip()),
+                   repeat_rule_editor=os.environ.get('LIFEWORLD_REPEAT_RULE_EDITOR', 'test'),
                    registration_enabled=flag('LIFEWORLD_REGISTRATION_ENABLED',not cloud and not bool(os.environ.get('LIFEWORLD_GOOGLE_CLIENT_ID'))),
                    password_login_enabled=flag('LIFEWORLD_PASSWORD_LOGIN_ENABLED',not cloud),
                    access_mode=os.environ.get('LIFEWORLD_ACCESS_MODE','legacy'),
