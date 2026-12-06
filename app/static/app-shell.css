@@ -53,6 +53,8 @@ footer{width:100%}
   #nav .nav-icon{font-size:24px;line-height:1}
   #nav .nav-link.active{background:#e0ebdf}
   #app.content{padding-left:max(14px,env(safe-area-inset-left,0px));padding-right:max(14px,env(safe-area-inset-right,0px))}
+  /* 主內容保留自己的底欄空間，讓清單末端能捲離固定導覽。 */
+  body:not(.before-world,.experience-focus,.app-booting) #app.content{padding-bottom:calc(20px + var(--shell-nav-space))}
   footer{padding-bottom:calc(24px + var(--shell-nav-space))}
 }
 

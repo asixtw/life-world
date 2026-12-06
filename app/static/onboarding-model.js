@@ -9,8 +9,9 @@ const OnboardingModel = (() => {
     ['完成作品集', ['做 30 分鐘作品', '看 1 個參考案例', '寫下明天要做的一步']],
     ['每週運動 3 次', ['運動 20 分鐘', '伸展 10 分鐘', '準備明天的運動衣']],
   ]);
-  function habitTitles(title, example) {
-    return [...(examples.get(example) ?? [`花 10 分鐘做 ${title}`, '記下今天的進度', '為明天準備一件事'])];
+  function habitTitles(example) {
+    // 只有主動選擇快捷晶片才帶入習慣名稱。
+    return [...(examples.get(example) ?? ['', '', ''])];
   }
   function habitSchedule(example, days) {
     if (example !== '每週運動 3 次') return {cycle:'month', weekdays:[0,1,2,3,4,5,6], dates:[...days]};

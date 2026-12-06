@@ -25,7 +25,7 @@ const OnboardingUI = (() => {
       if (!schedule.dates.length) {
         throw new Error('請選擇至少包含一個週一、週三或週五的期限。');
       }
-      const titles = d.actions?.map(action => action.title) ?? OnboardingModel.habitTitles(d.title.trim(),d.example);
+      const titles = d.actions?.map(action => action.title) ?? OnboardingModel.habitTitles(d.example);
       d.actions = titles.map(title => ({
         title, unit:'次', per_occurrence:'1', cycle:schedule.cycle, weekdays:[...schedule.weekdays], dates:[...schedule.dates],
       }));
