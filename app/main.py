@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError  # 捕捉輸入驗證錯�
 from fastapi.responses import FileResponse, JSONResponse, Response  # 建立 JSON、圖片與首頁回應
 from fastapi.staticfiles import StaticFiles  # 提供前端靜態資源
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # 限制此本機服務接受的主機名稱
+from starlette.types import Scope
 
 from .config import DemoPolicy  # 載入本機開發設定
 from .db import Database  # 載入 SQLite 交易與遷移管理器
@@ -29,6 +30,21 @@ from . import media
 from .auth_rate_limit import AuthRateLimiter, AlphaDatabase, AlphaBodyLimit, protection_unavailable
 
 logger = logging.getLogger(__name__)  # 準備只記錄錯誤類型與路徑的紀錄器
+
+
+class LifeWorldStaticFiles(StaticFiles):
+    """固定產品音訊的 MIME，避免依部署主機的 MIME 表而異。"""
+
+    def file_response(
+        self, full_path: str | os.PathLike[str], stat_result: os.stat_result,
+        scope: Scope, status_code: int = 200,
+    ) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        # 沿用 Starlette 的條件式回應與 Range 處理，只覆寫實際檔案回應的 MIME。
+        media_type = {'.m4a': 'audio/mp4', '.wav': 'audio/wav'}.get(Path(full_path).suffix.lower())
+        if media_type and isinstance(response, FileResponse):
+            response.headers['Content-Type'] = media_type
+        return response
 
 
 def create_app(data_dir=None, policy=None, clock=None, database=None, settings=None, iap_verifier=None, google_verifier=None):  # PG factory 不執行 DDL
@@ -649,7 +665,7 @@ def create_app(data_dir=None, policy=None, clock=None, database=None, settings=N
         return service.edit_task(current(request, True)['id'], task_id, data)  # 回傳更新待辦勾選狀態的結果
 
     static = Path(__file__).parent / 'static'  # 準備實際 App 靜態資源目錄
-    app.mount('/static', StaticFiles(directory=static), name='static')  # 執行此模組的共用工具操作
+    app.mount('/static', LifeWorldStaticFiles(directory=static), name='static')
 
 
     @app.api_route('/intro', methods=['GET','HEAD'], include_in_schema=False)
