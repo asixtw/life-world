@@ -60,14 +60,9 @@ def whitelist_base(tmp_path):
                 server.wait()
 
 
-def test_registered_whitelist_restores_weekly_exclusion_on_reopen(whitelist_base, page):
-    """重開還原每週一、三、五與手動排除，直接保存保留原日期。"""
-    base = whitelist_base
+def begin_whitelist_goal(page, base):
     page.set_viewport_size({'width': 390, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
-    shots = Path(os.environ.get('LIFEWORLD_REPEAT_ARTIFACTS') or
-                 Path(__file__).resolve().parents[2] / 'lw-candidate-notes' / 'shots-1206e')
-    shots.mkdir(parents=True, exist_ok=True)
     page.goto(base)
     dismiss_intro(page)
     capabilities = page.request.get(base + '/api/capabilities')
@@ -94,6 +89,10 @@ def test_registered_whitelist_restores_weekly_exclusion_on_reopen(whitelist_base
     next_step.click()
     page.locator('#action-title-0').fill('閱讀')
     editor = page.locator('#goal-form .gj-calendar')
+    return editor, next_step
+
+
+def choose_weekly_exclusion(editor):
     for day in ('一', '三', '五'):
         editor.get_by_role('button', name=f'星期{day}', exact=True).click()
     excluded = editor.get_by_role('button', name='2026-10-28', exact=True)
@@ -102,8 +101,9 @@ def test_registered_whitelist_restores_weekly_exclusion_on_reopen(whitelist_base
     expect(excluded).to_have_attribute('aria-pressed', 'false')
     expect(excluded.locator('small')).to_have_text('✕')
     expect(editor.get_by_role('status')).to_have_text('每週 一、三、五 · 整段期間安排 3 天')
-    editor.locator('h3').evaluate("(heading) => heading.scrollIntoView({block:'start'})")
-    page.screenshot(path=shots / 'whitelist-wizard-exclusion.png', animations='disabled')
+
+
+def finish_whitelist_goal(page, base, editor, next_step, shots=None):
     next_step.click()
     for index, title in enumerate(('心得', '整理'), start=1):
         page.locator(f'#action-title-{index}').fill(title)
@@ -114,21 +114,39 @@ def test_registered_whitelist_restores_weekly_exclusion_on_reopen(whitelist_base
         page.get_by_role('button', name='確認設定，建立目標蛋 →', exact=True).click()
     assert created.value.status == 201
     expect(page.locator('[data-birth]')).to_be_visible()
-    page.screenshot(path=shots / 'whitelist-wizard-submitted.png', animations='disabled')
+    if shots:
+        page.screenshot(path=shots / 'whitelist-wizard-submitted.png', animations='disabled')
 
-    goal_id = created.value.json()['id']
-    response = page.request.get(f'{base}/api/goals/{goal_id}')
-    assert response.ok
-    saved = response.json()['actions'][0]
-    expected = ['2026-10-30', '2026-11-02', '2026-11-04']
-    assert (saved['dates'], saved['cycle'], saved['weekdays']) == (expected, 'week', [0, 2, 4])
+    return created.value.json()['id']
 
+
+def hatch_and_open_goal(page, base, goal_id):
     for stage in range(1, 4):
         page.locator('[data-birth-egg]').click()
         expect(page.locator('[data-birth]')).to_have_attribute('data-stage', str(stage))
     page.get_by_role('button', name='走進我的世界', exact=True).click()
     expect(page.locator('.home-lumi')).to_be_visible()
     page.goto(f'{base}/#goal/{goal_id}')
+
+
+def test_registered_whitelist_restores_weekly_exclusion_on_reopen(whitelist_base, page):
+    """重開還原每週一、三、五與手動排除，直接保存保留原日期。"""
+    base = whitelist_base
+    shots = Path(os.environ.get('LIFEWORLD_REPEAT_ARTIFACTS') or
+                 Path(__file__).resolve().parents[2] / 'lw-candidate-notes' / 'shots-1206e')
+    shots.mkdir(parents=True, exist_ok=True)
+    editor, next_step = begin_whitelist_goal(page, base)
+    choose_weekly_exclusion(editor)
+    editor.locator('h3').evaluate("(heading) => heading.scrollIntoView({block:'start'})")
+    page.screenshot(path=shots / 'whitelist-wizard-exclusion.png', animations='disabled')
+    goal_id = finish_whitelist_goal(page, base, editor, next_step, shots)
+    response = page.request.get(f'{base}/api/goals/{goal_id}')
+    assert response.ok
+    saved = response.json()['actions'][0]
+    expected = ['2026-10-30', '2026-11-02', '2026-11-04']
+    assert (saved['dates'], saved['cycle'], saved['weekdays']) == (expected, 'week', [0, 2, 4])
+
+    hatch_and_open_goal(page, base, goal_id)
     page.get_by_role('button', name='調整未來安排', exact=True).click()
     editor = page.get_by_role('region', name='閱讀・重複規則', exact=True)
     expect(editor.get_by_role('status')).to_have_text('每週 一、三、五 · 整段期間安排 3 天')
@@ -162,3 +180,78 @@ def test_registered_whitelist_restores_weekly_exclusion_on_reopen(whitelist_base
     assert response.ok, response.status
     saved_again = response.json()['actions'][0]
     assert (saved_again['dates'], saved_again['cycle'], saved_again['weekdays']) == (expected, 'week', [0, 2, 4])
+
+
+@pytest.mark.parametrize('cycle', ['week', 'month'])
+def test_registered_whitelist_extends_repeat_schedule(whitelist_base, page, cycle):
+    """走真實建立、孵化、延長與 API 回讀，驗證各週期的新期間。"""
+    base = whitelist_base
+    editor, next_step = begin_whitelist_goal(page, base)
+    if cycle == 'week':
+        choose_weekly_exclusion(editor)
+        initial_dates = ['2026-10-30', '2026-11-02', '2026-11-04']
+        new_dates = ['2026-11-06', '2026-11-09', '2026-11-11',
+                     '2026-11-13', '2026-11-16', '2026-11-18']
+        deadline = '2026-11-18'
+        weekdays = [0, 2, 4]
+    else:
+        for label in ('每月', '固定日期', '最後一天'):
+            editor.get_by_role('button', name=label, exact=True).click()
+        initial_dates = ['2026-10-31']
+        new_dates = []
+        deadline = '2026-11-30'
+        weekdays = []
+    goal_id = finish_whitelist_goal(page, base, editor, next_step)
+    goal_url = f'{base}/api/goals/{goal_id}'
+    before = page.request.get(goal_url)
+    assert before.ok
+    habit = before.json()['actions'][0]
+    assert (habit['dates'], habit['cycle'], habit['weekdays']) == (initial_dates, cycle, weekdays)
+
+    hatch_and_open_goal(page, base, goal_id)
+    page.get_by_role('button', name='延長挑戰', exact=True).click()
+    field = page.locator('#review-deadline')
+    field.fill(deadline)
+    editor = page.get_by_role('region', name='閱讀・重複規則', exact=True)
+
+    def assert_day(day, marker, pressed):
+        cell = editor.get_by_role('button', name=day, exact=True)
+        expect(cell).to_have_attribute('aria-pressed', pressed)
+        expect(cell.locator('small')).to_have_text(marker)
+
+    if cycle == 'week':
+        for label in ('每週', '星期一', '星期三', '星期五'):
+            expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', 'true')
+        assert_day('2026-10-28', '✕', 'false')
+        assert_day(initial_dates[0], '●', 'true')
+    else:
+        expect(editor.get_by_text('新增期間沒有自動安排，新日期請自己點選。', exact=True)).to_be_visible()
+        expect(editor.get_by_role('status')).to_have_text('目前依已存日期安排 · 整段期間安排 1 天')
+        for label, pressed in [('每月', 'true'), ('固定日期', 'false'), ('第 N 個週幾', 'false')]:
+            expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', pressed)
+        assert_day(initial_dates[0], '●', 'true')
+
+    editor.get_by_role('button', name='下一個月', exact=True).click()
+    if cycle == 'week':
+        for day in initial_dates[1:] + new_dates:
+            assert_day(day, '●', 'true')
+    else:
+        assert_day('2026-11-30', '○', 'false')
+    folder = os.environ.get('LIFEWORLD_REPEAT_ARTIFACTS')
+    if folder:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        editor.get_by_role('status').evaluate("(node) => node.scrollIntoView({block:'start'})")
+        page.screenshot(path=Path(folder) / f'whitelist-{cycle}-extension.png', animations='disabled')
+
+    form = page.locator('#goal-review-form')
+    form.locator('input[name=confirmed]').check()
+    with page.expect_response(lambda response: response.url == goal_url + '/review'
+                              and response.request.method == 'POST') as reviewed:
+        form.get_by_role('button', name='確認保存安排', exact=True).click()
+    assert reviewed.value.ok, reviewed.value.status
+    after = page.request.get(goal_url)
+    assert after.ok
+    goal = after.json()
+    assert goal['deadline'] == deadline
+    habit = goal['actions'][0]
+    assert (habit['dates'], habit['cycle'], habit['weekdays']) == (initial_dates + new_dates, cycle, weekdays)

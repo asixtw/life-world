@@ -1,5 +1,11 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-06 LWP-26 1206g
+
+- 以 `export LIFEWORLD_NODE=$(which node); for f in tests/frontend_*.cjs; do "$LIFEWORLD_NODE" "$f"; done` 執行 10 份前端測試，142 passed／0 failed／0 skipped。涵蓋每週延長與補齊、原期間例外、過去日期、連續延長、每月／舊資料提示，以及調整未來安排直接保存。紀錄於 `/workspace/lw-candidate-notes/node-all-frontend-1206g.log`。
+- Browser core 109 passed、1 skipped，含 `test_repeat_editor_extension_fills_weekly_dates`、`test_repeat_editor_extension_preserves_weekly_exclusion`、`test_repeat_editor_extension_prompts_for_monthly_dates`，以及白名單 `test_registered_whitelist_extends_repeat_schedule[week|month]`。SQLite pytest 920 passed、104 skipped、1 xfailed。紀錄於 `/workspace/lw-candidate-notes/pytest-browser-core-1206g.log`、`/workspace/lw-candidate-notes/pytest-tests-1206g.log`。
+- 390×844 白名單走查：每週延長後摘要「每週 一、三、五 · 整段期間安排 9 天」，10/28 維持 ✕，新增期間依規則補 ●；每月延長不自動補日期，日曆旁顯示「新增期間沒有自動安排，新日期請自己點選。」自檢見 `/workspace/lw-candidate-notes/self-audit-1206g.md`，截圖 `shots-1206g/cand1206g_week_*.png`、`cand1206g_month_*.png`。未改 schema。[重複規則規格](REPEAT_RULE_SPEC.md)
+
 ## 2026-12-06 LWP-26 1206f
 
 - 重開週規則的 Node 回歸測試實作前 20 passed／5 failed，失敗涵蓋星期、快捷與例外還原。修正後全套前端 Node 共 10 檔，138 passed／0 failed／0 skipped。紀錄於 `/workspace/lw-candidate-notes/node-all-frontend-1206f.log`。

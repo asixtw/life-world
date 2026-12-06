@@ -22,7 +22,7 @@ def mount_editor(page, mode, start, end, saved=None):
       <link rel="stylesheet" href="/static/goals.css?v=20261206g">
       <script src="/static/schedule-model.js" defer></script>
       <script src="/static/repeat-rule.js?v=20261206h" defer></script>
-      <script src="/static/goals.js?v=20261206h" defer></script>
+      <script src="/static/goals.js?v=20261206i" defer></script>
       </head><body><main class="card"><div id="fixture"></div></main></body></html>
     '''))
     page.goto(fixture)
@@ -31,7 +31,11 @@ def mount_editor(page, mode, start, end, saved=None):
       const habit = saved ?? {dates:[], weekdays:[], cycle:'week', repeatEditor:GoalsUI.weeklyEditor([])};
       const draw = () => { host.innerHTML = GoalsUI.calendar(habit, 0, start, end, 'start', mode); };
       draw();
-      host.addEventListener('extend-period', event => { end = event.detail; draw(); });
+      host.addEventListener('extend-period', event => {
+        GoalsUI.extendRepeatEditor(habit, start, event.detail, end);
+        end = event.detail;
+        draw();
+      });
       host.addEventListener('click', event => {
         const button = event.target.closest('[data-gj]');
         if (!button || button.disabled) return;
@@ -318,13 +322,45 @@ def test_saved_dates_preserved_until_rule_selection_or_confirmation(page):
     expect(summary).to_have_text('每月第 2 個 週日 · 整段期間安排 1 天')
 
 
-def test_repeat_editor_extension_keeps_saved_dates(page):
+def extend_period(page, deadline):
+    page.locator('#fixture').evaluate(
+        "(host, deadline) => host.dispatchEvent(new CustomEvent('extend-period', {detail: deadline}))",
+        deadline,
+    )
+
+
+def test_repeat_editor_extension_fills_weekly_dates(page):
     editor = mount_editor(page, 'schedule', '2027-05-01', '2027-05-03',
                           {'dates': ['2027-05-03'], 'cycle': 'week', 'weekdays': [0]})
-    expect(editor.get_by_role('button', name='每週', exact=True)).to_have_attribute('aria-pressed', 'true')
-    page.evaluate("document.querySelector('#fixture').dispatchEvent(new CustomEvent('extend-period', {detail:'2027-05-10'}))")
+    extend_period(page, '2027-05-10')
+    for label in ('每週', '星期一'):
+        expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', 'true')
+    expect(editor.get_by_role('status')).to_have_text('每週 一 · 整段期間安排 2 天')
+    added = editor.get_by_role('button', name='2027-05-10', exact=True)
+    expect(added).to_have_attribute('aria-pressed', 'true')
+    expect(added.locator('small')).to_have_text('●')
+
+
+def test_repeat_editor_extension_preserves_weekly_exclusion(page):
+    editor = mount_editor(page, 'schedule', '2027-05-01', '2027-05-10',
+                          {'dates': ['2027-05-03'], 'cycle': 'week', 'weekdays': [0]})
+    extend_period(page, '2027-05-17')
+    excluded = editor.get_by_role('button', name='2027-05-10', exact=True)
+    expect(excluded).to_have_attribute('aria-pressed', 'false')
+    expect(excluded.locator('small')).to_have_text('✕')
+    expect(editor.get_by_role('button', name='2027-05-17', exact=True).locator('small')).to_have_text('●')
+
+
+def test_repeat_editor_extension_prompts_for_monthly_dates(page):
+    editor = mount_editor(page, 'schedule', '2027-04-01', '2027-04-30',
+                          {'dates': ['2027-04-30'], 'cycle': 'month', 'weekdays': []})
+    extend_period(page, '2027-05-31')
+    expect(editor.get_by_text('新增期間沒有自動安排，新日期請自己點選。', exact=True)).to_be_visible()
     expect(editor.get_by_role('status')).to_have_text('目前依已存日期安排 · 整段期間安排 1 天')
-    expect(editor.get_by_role('button', name='2027-05-10')).to_have_attribute('aria-pressed', 'false')
+    for label, pressed in [('每月', 'true'), ('固定日期', 'false'), ('第 N 個週幾', 'false')]:
+        expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', pressed)
+    editor.get_by_role('button', name='下一個月', exact=True).click()
+    expect(editor.get_by_role('button', name='2027-05-31', exact=True).locator('small')).to_have_text('○')
 
 
 @pytest.mark.parametrize('entry', ['onboarding', 'wizard'])

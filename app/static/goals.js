@@ -116,7 +116,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
   }
 
   function editorFor(a, start, end, preserveDates = false) {
-    // 日期範圍改變時凍結既有安排，避免舊規則自動補到新增日期。
+    // 一般重開還原已存安排。延長與補齊由期限變更處理器決定新期間。
     const forceSaved = preserveDates || Boolean(a.repeatEditor?.end && a.repeatEditor.end !== end);
     if (!a.repeatEditor || !Object.hasOwn(a.repeatEditor, 'baseRule') || forceSaved) {
       const hasStoredDates = Array.isArray(a.dates);
@@ -133,6 +133,31 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     }
     a.repeatEditor.end = end;
     return a.repeatEditor;
+  }
+
+  function extendRepeatEditor(a, start, end, originalEnd) {
+    const editorEnd = a.repeatEditor?.end;
+    if (editorEnd === end) return;
+    const oldEnd = editorEnd || originalEnd ||
+      (a.dates ?? []).filter(value => value >= start && value <= end).sort().at(-1);
+    const restoreEnd = oldEnd && oldEnd < end ? oldEnd : end;
+
+    if (a.cycle === 'week' && a.weekdays?.length) {
+      // 只在原期間比對例外。新期間的規則日沒有舊日期可比對。
+      const saved = RepeatRule.restore(a, start, restoreEnd);
+      const overrides = oldEnd ? saved.overrides ?? {} : {};
+      const editor = weeklyEditor(saved.weekdays);
+      const past = saved.dates.filter(value => value < start);
+      a.dates = [...past, ...RepeatRule.expand(editor.baseRule, start, end, overrides)];
+      a.repeatEditor = {...editor, end, overrides};
+      return;
+    }
+
+    // 月規則缺少子規則欄位。舊資料也只從原期間還原，不替新增期間猜日期。
+    const stored = a.dates ?? (oldEnd ? RepeatRule.restore(a, start, restoreEnd).dates : []);
+    a.dates = stored.filter(value => value < start || value <= end);
+    const editor = editorFor(a, start, end, true);
+    editor.needsManualDates = !originalEnd || end > originalEnd;
   }
 
   function repeatSummary(rule, compact = false) {
@@ -197,7 +222,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
 
   function calendar(a, index, start, end, context = 'wizard', mode = 'schedule') {
     if (!repeatEditorEnabled()) return legacyCalendar(a, index, start, end, context);
-    const {rule, baseRule, overrides, pending} = editorFor(a, start, end);
+    const {rule, baseRule, overrides, pending, needsManualDates} = editorFor(a, start, end);
     const month = HabitScheduleModel.initial({start, end:end >= start ? end : start, today:a.cursor || start}, []);
     const first = month + '-01', length = RepeatRule.monthLength(first);
     const last = month + '-' + length;
@@ -235,6 +260,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       ${repeatChoices(rule, attrs)}
       ${confirmation}
       <p class="gj-schedule-summary" role="status">${repeatSummary(baseRule)} · <span class="gj-period-count">整段期間${mode === 'rest' ? '休息' : '安排'} ${count} 天</span></p>
+      ${needsManualDates && !baseRule ? '<p class="callout">新增期間沒有自動安排，新日期請自己點選。</p>' : ''}
       ${missingDate ? `<p class="gj-month-note">這個月沒有 ${baseRule.date} 號，不會安排；想每月都有，請改選「最後一天」。</p>` : ''}
       <div class="gj-month-title">
         <button type="button" class="text-button" data-gj="previous-period" ${attrs} aria-label="上一個月" ${first<=start?'disabled':''}>←</button>
@@ -488,9 +514,9 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       $('#habit-change-summary').innerHTML=changeSummary();
     }}); // 即時保存輸入。
   document.addEventListener('change',event=>{if(event.target.id==='review-deadline'&&edit){edit.deadline=event.target.value;
-    // 調整期限時保留已排日期；新增期間由使用者重新套用規則或逐日安排。
+    // 兩種期限變更共用今天作為編輯起點，過去日期直接保留。
     edit.actions.forEach(a => {
-      if (repeatEditorEnabled() && edit.deadline) editorFor(a, viewed.start_date || edit.today, edit.deadline, true);
+      if (repeatEditorEnabled() && edit.deadline) extendRepeatEditor(a, edit.today, edit.deadline, viewed.deadline);
     });
     edit.confirmed=false;state.dirty=false;render({localGoalEdit:true}).catch(showError);}}); // 期限改變後重新顯示日期供確認。
   document.addEventListener('click',async event=>{ // 只處理明確標記的目標控制項。
@@ -513,7 +539,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
         edit.conflict=false;edit.confirmed=false;await render({localGoalEdit:true});toast('已載入最新標準；保留你的修改，請重新核對摘要與日期。');return;
       }
       if(action==='cancel-review'){edit=null;state.dirty=false;await render({localGoalEdit:true});return;} // 明確取消回顧不修改正式資料。
-      if(['extend','setup','schedule','end'].includes(action)){const id=state.route.split('?')[0].split('/')[1],g=await api('/goals/'+id);viewed=g;edit={id,decision:action,today:g.today||today(),revision:g.revision,originals:g.actions,deadline:action==='schedule'?g.deadline:'',actions:g.actions.map(a=>({...a,next_quantity:futureQuantity(a,g.today),dates:a.dates,weekdays:[...a.weekdays],cursor:g.today||today()}))};if(g.deadline && repeatEditorEnabled()) edit.actions.forEach(a => {
+      if(['extend','setup','schedule','end'].includes(action)){const id=state.route.split('?')[0].split('/')[1],g=await api('/goals/'+id);viewed=g;edit={id,decision:action,today:g.today||today(),revision:g.revision,originals:g.actions,deadline:action==='schedule'?g.deadline:'',actions:g.actions.map(a=>({...a,next_quantity:futureQuantity(a,g.today),dates:a.dates,weekdays:[...a.weekdays],cursor:g.today||today()}))};if(action==='schedule' && g.deadline && repeatEditorEnabled()) edit.actions.forEach(a => {
           // 已存日期只在可編輯範圍還原例外，舊星期資料沿用原期間展開。
           const start = Array.isArray(a.dates) ? edit.today : g.start_date || edit.today;
           editorFor(a, start, g.deadline);
@@ -526,5 +552,5 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     } catch(error){showError(error);} // 不清空使用者設定。
     finally {release();}
   }); // 結束日期與導覽事件。
-  return {form,list,detail,submit,open,labels,today,capture,add,allDays,weeklyEditor,repeatEditorEnabled,repeatRhythm,calendar,updateCalendarTitle,changeCalendar,calendarFocus,completionReview,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
+  return {form,list,detail,submit,open,labels,today,capture,add,allDays,weeklyEditor,repeatEditorEnabled,repeatRhythm,extendRepeatEditor,calendar,updateCalendarTitle,changeCalendar,calendarFocus,completionReview,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
 })(); // 不建立另一個路由系統或資料庫。
