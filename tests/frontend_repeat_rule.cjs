@@ -243,3 +243,144 @@ for (const [entry, reflection, monthlyDate] of [
     assert.deepEqual(submitted.schedules.map(habit => habit.dates), savedDates);
   });
 }
+
+for (const enabled of [true, false]) {
+  test(`首次設定與六步精靈共用旗標控制的排程（${enabled ? '開啟' : '關閉或非白名單'}）`, async () => {
+    const start = '2027-05-01', deadline = '2027-07-30';
+    const listeners = {};
+    const fields = {'#start-title':{}, '#start-form button.primary':{}};
+    const panel = {dataset:{startCalendar:'0'}, querySelector:() => null};
+    const form = {id:'goal-form'};
+    const d = {step:2, title:'合成目標', outcome:'合成成果', deadline, actions:[0,1,2].map(i => ({
+      title:`習慣 ${i + 1}`, unit:'次', per_occurrence:'1', cycle:'week', weekdays:[], dates:[],
+    }))};
+    let route, sent;
+    const afterSubmit = [];
+    const context = vm.createContext({
+      state:{me:{owner_id:'synthetic', today:start, repeat_rule_editor:enabled, lumi_hatched:true}},
+      document:{
+        addEventListener(name, fn) { (listeners[name] ??= []).push(fn); },
+        querySelectorAll:() => [], querySelector:() => null,
+      },
+      window:{scrollTo() {}}, esc:String, link:() => '', heading:() => '',
+      $:selector => fields[selector], localStorage:{getItem:() => JSON.stringify(d), setItem() {}, removeItem() {}},
+      navigate(value) { route = value; }, showError(error) { throw error; },
+      render:async () => {}, requestId:() => 'synthetic-create', storeGoal() {}, BirthUI:{prepare() {}},
+      setTimeout(callback) { afterSubmit.push(callback); },
+      api:async (url, options) => {
+        assert.equal(url, '/goals');
+        sent = JSON.parse(JSON.stringify(options.body.actions));
+        return {id:'synthetic-goal'};
+      },
+    });
+    const files = ['schedule-model.js', 'repeat-rule.js', 'goals.js', 'onboarding-model.js', 'onboarding.js'];
+    vm.runInContext(files.map(name => fs.readFileSync(path.join(__dirname, '../app/static', name), 'utf8')).join('\n'), context);
+    const ui = vm.runInContext('({start:OnboardingUI, wizard:GoalsUI})', context);
+    for (const action of d.actions) action.repeatEditor = ui.wizard.weeklyEditor([]);
+
+    const startClick = async (dataset) => {
+      const button = {dataset, matches:selector => ({
+        '[data-start-example]':'startExample', '[data-start-days]':'startDays',
+      }[selector] in dataset), closest:() => panel};
+      await listeners.click[1]({target:{closest:() => button}});
+    };
+    await startClick({startExample:'0'});
+    await startClick({startDays:'90'});
+    assert.equal(route, 'start/habits');
+    const first = ui.start.view(route);
+    const wizard = ui.wizard.form();
+    if (!enabled) {
+      assert.match(first, /調整天數/);
+      assert.doesNotMatch(first, /重複規則/);
+      listeners.toggle[0]({target:{open:true, querySelector:() => panel}});
+      for (const html of [panel.innerHTML, wizard]) {
+        assert.match(html, /按月檢視/);
+        assert.match(html, /按週檢視/);
+        assert.doesNotMatch(html, /重複規則/);
+      }
+      return;
+    }
+    for (const html of [first, wizard]) {
+      assert.match(html, /<h3>重複規則<\/h3>/);
+      assert.match(html, />每週<\/button>/);
+      assert.match(html, />每月<\/button>/);
+      assert.doesNotMatch(html, /調整天數|按月檢視|按週檢視/);
+    }
+
+    for (const gj of ['clear', 'confirm-calendar']) {
+      await startClick({gj, mode:'start', index:'0'});
+    }
+    let focused = false;
+    const week = {disabled:true, isConnected:true, focus() { focused = !this.disabled; }};
+    // 模擬共用提交監聽先停用按鈕，顯示驗證錯誤後才恢復。
+    const invalidForm = {id:'start-form', dataset:{step:'3'},
+      querySelectorAll:() => d.actions.map(({title}) => ({value:title})),
+      querySelector(selector) {
+        assert.equal(selector, '[data-start-calendar="0"]');
+        return {closest:() => null, querySelector(control) {
+          assert.equal(control, '[data-gj="cycle-week"]');
+          return week;
+        }};
+      }};
+    await assert.rejects(ui.start.submit(invalidForm), /請為習慣 1 至少安排一天。/);
+    assert.equal(focused, false);
+    assert.equal(sent, undefined);
+    week.disabled = false;
+    for (const callback of afterSubmit) callback();
+    assert.equal(focused, true);
+
+    const cases = [
+      {rule:{kind:'week', weekdays:[0,1,2,3,4]}, actions:[{gj:'weekdays'}], excluded:'2027-05-03'},
+      {rule:{kind:'date', date:15}, actions:[{gj:'cycle-month'}, {gj:'fixed-date', day:'15'}], excluded:'2027-05-15'},
+      {rule:{kind:'ordinal', ordinal:2, weekday:6},
+        actions:[{gj:'cycle-month'}, {gj:'month-ordinal'}, {gj:'ordinal', day:'2'}, {gj:'ordinal-weekday', day:'6'}],
+        excluded:'2027-05-09'},
+    ];
+    const expected = cases.map(({rule, excluded}) =>
+      expand(rule, start, deadline, {'2027-05-01':true, [excluded]:false}));
+    const commands = ({actions, excluded}) =>
+      [...actions, {gj:'toggle-day', date:'2027-05-01'}, {gj:'toggle-day', date:excluded},
+        {gj:'clear'}, {gj:'cancel-calendar'}];
+
+    for (const [index, item] of cases.entries()) {
+      panel.dataset.startCalendar = String(index);
+      for (const command of commands(item)) {
+        await startClick({...command, mode:'start', index:String(index)});
+        if (command.gj === 'clear') assert.match(panel.innerHTML, /這會清空這段安排/);
+      }
+    }
+    await ui.start.submit({id:'start-form', dataset:{step:'3'},
+      querySelectorAll:() => d.actions.map(({title}) => ({value:title}))});
+    assert.deepEqual(sent.map(action => action.dates), expected);
+
+    fields['#goal-form'] = form;
+    for (const [index, item] of cases.entries()) {
+      fields[`#action-title-${index}`] = {value:d.actions[index].title};
+      fields[`#unit-${index}`] = {value:'次'};
+      fields[`#target-${index}`] = {value:'1'};
+      for (const command of commands(item)) {
+        await listeners.click[0]({target:{closest:() => ({dataset:{...command, mode:'wizard', index:String(index)}})}});
+        if (command.gj === 'clear') assert.match(ui.wizard.form(), /這會清空這段安排/);
+      }
+      await ui.wizard.submit(form);
+    }
+    await ui.wizard.submit(form);
+    assert.deepEqual(sent.map(action => action.dates), expected);
+    assert.deepEqual(sent.map(({cycle, weekdays}) => [cycle, weekdays]),
+      [['week', [0,1,2,3,4]], ['month', []], ['month', []]]);
+  });
+}
+
+test('舊曆變更後切回新編輯器，優先核對最新日期', () => {
+  const state = {me:{repeat_rule_editor:false}};
+  const {calendar, changeCalendar, weeklyEditor} = loadEditor(state);
+  const start = '2027-05-03', end = '2027-05-10';
+  const habit = {cycle:'week', weekdays:[0], dates:[start, end], repeatEditor:weeklyEditor([0])};
+  changeCalendar({dataset:{gj:'toggle-day', date:end}}, habit, start, end);
+  state.me.repeat_rule_editor = true;
+
+  assert.match(calendar(habit, 0, start, end), /目前依已存日期安排/);
+  changeCalendar({dataset:{gj:'daily'}}, habit, start, end);
+  assert.match(calendar(habit, 0, start, end), /會重算今天起的安排/);
+  assert.deepEqual(Array.from(habit.dates), [start]);
+});

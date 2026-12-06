@@ -4,9 +4,11 @@ from calendar import monthrange
 from datetime import date, timedelta
 from pathlib import Path
 
+import pytest
 from playwright.sync_api import expect
 
 from intro_support import dismiss_intro
+from test_goal_flow import begin
 from test_journey import BASE, page
 
 
@@ -20,7 +22,7 @@ def mount_editor(page, mode, start, end, saved=None):
       <link rel="stylesheet" href="/static/goals.css?v=20261206c">
       <script src="/static/schedule-model.js" defer></script>
       <script src="/static/repeat-rule.js?v=20261206" defer></script>
-      <script src="/static/goals.js?v=20261206c" defer></script>
+      <script src="/static/goals.js?v=20261206d" defer></script>
       </head><body><main class="card"><div id="fixture"></div></main></body></html>
     '''))
     page.goto(fixture)
@@ -166,7 +168,6 @@ def test_onboarding_persists_expanded_dates_and_reopens_without_month_rule(page)
     dismiss_intro(page)
     for label in ('開始我的目標', '多益 800', '下一步', '90 天（建議）'):
         page.get_by_role('button', name=label, exact=True).click()
-    page.get_by_text('調整天數', exact=True).first.click()
     editor = page.locator('.gj-calendar').first
     editor.get_by_role('button', name='每月', exact=True).click()
     editor.get_by_role('button', name='最後一天', exact=True).click()
@@ -242,31 +243,67 @@ def test_repeat_editor_extension_keeps_saved_dates(page):
     expect(editor.get_by_role('button', name='2027-05-10')).to_have_attribute('aria-pressed', 'false')
 
 
-def test_reopen_and_save_goal_preserves_monthly_manual_dates(page):
+@pytest.mark.parametrize('entry', ['onboarding', 'wizard'])
+def test_reopen_and_save_goal_preserves_monthly_manual_dates(page, entry):
     page.set_viewport_size({'width': 390, 'height': 844})
     page.emulate_media(reduced_motion='reduce')
-    page.goto(BASE)
-    dismiss_intro(page)
-    for label in ('開始我的目標', '多益 800', '下一步', '90 天（建議）'):
-        page.get_by_role('button', name=label, exact=True).click()
-    today = date.fromisoformat(page.request.get(BASE + '/api/auth/me').json()['today'])
+    if entry == 'onboarding':
+        page.goto(BASE)
+        dismiss_intro(page)
+        for label in ('開始我的目標', '多益 800', '下一步', '90 天（建議）'):
+            page.get_by_role('button', name=label, exact=True).click()
+        today = date.fromisoformat(page.request.get(BASE + '/api/auth/me').json()['today'])
+        expect(page.locator('.gj-calendar')).to_have_count(3)
+        expect(page.get_by_text('調整天數', exact=True)).to_have_count(0)
+    else:
+        begin(page)
+        today = date.fromisoformat(page.request.get(BASE + '/api/auth/me').json()['today'])
+        page.locator('#goal-title').fill('重複規則驗收')
+        page.get_by_role('button', name='下一步').click()
+        page.locator('#outcome').fill('完成三個有安排的習慣')
+        page.locator('#goal-deadline').fill((today + timedelta(days=90)).isoformat())
+        page.get_by_role('button', name='下一步').click()
+        page.locator('#action-title-0').fill('閱讀')
+    expect(page.get_by_role('button', name='按月檢視', exact=True)).to_have_count(0)
     first_of_month = today.replace(day=1)
     next_month = (first_of_month + timedelta(days=32)).replace(day=1)
     added = next_month.replace(day=2).isoformat()
     excluded = next_month.replace(day=monthrange(next_month.year, next_month.month)[1]).isoformat()
 
-    page.get_by_text('調整天數', exact=True).first.click()
     editor = page.locator('.gj-calendar').first
+    expect(editor.get_by_role('heading', name='重複規則')).to_be_visible()
+    expect(editor.get_by_role('button', name='每週', exact=True)).to_be_visible()
+    if entry == 'onboarding':
+        editor.get_by_role('button', name='清除安排', exact=True).click()
+        expect(editor.get_by_role('alert')).to_contain_text('這會清空這段安排')
+        editor.get_by_role('button', name='確定', exact=True).click()
+        page.get_by_role('button', name='就這樣開始').click()
+        expect(page.locator('#notice')).to_contain_text('請為習慣 1 至少安排一天')
+        expect(editor.get_by_role('button', name='每週', exact=True)).to_be_focused()
     for label in ('每月', '最後一天', '下一個月', added, excluded):
         editor.get_by_role('button', name=label, exact=True).click()
     expect(editor.get_by_role('button', name=added, exact=True).locator('small')).to_have_text('+')
     expect(editor.get_by_role('button', name=excluded, exact=True).locator('small')).to_have_text('✕')
-    page.get_by_role('button', name='就這樣開始').click()
+    if entry == 'onboarding':
+        page.get_by_role('button', name='就這樣開始').click()
+    else:
+        page.get_by_role('button', name='下一步').click()
+        for i, title in enumerate(('整理', '分享'), start=1):
+            page.locator(f'#action-title-{i}').fill(title)
+            page.get_by_role('button', name='平日', exact=True).click()
+            expect(page.locator('.gj-schedule-summary')).to_contain_text('每週 一、二、三、四、五')
+            page.get_by_role('button', name='下一步').click()
+        page.get_by_role('button', name='確認設定，建立目標蛋').click()
     expect(page.locator('[data-birth]')).to_be_visible()
     goal = page.request.get(BASE + '/api/state').json()['goals'][0]
     assert goal['actions'][0]['cycle'] == 'month'
     before = [action['dates'] for action in goal['actions']]
-    assert added in before[0] and excluded not in before[0]
+    expected = {added}
+    for offset in range(91):
+        day = today + timedelta(days=offset)
+        if day.day == monthrange(day.year, day.month)[1] and day.isoformat() != excluded:
+            expected.add(day.isoformat())
+    assert before[0] == sorted(expected)
     for _ in range(3):
         page.locator('[data-birth-egg]').click()
     page.get_by_role('button', name='走進我的世界').click()
@@ -284,3 +321,33 @@ def test_reopen_and_save_goal_preserves_monthly_manual_dates(page):
     response = page.request.get(goal_url)
     assert response.ok, response.status
     assert [action['dates'] for action in response.json()['actions']] == before
+
+
+def test_repeat_flag_off_keeps_onboarding_disclosure_and_legacy_calendar(page):
+    """在同一隔離服務模擬身份旗標關閉，驗證使用者看到的舊操作。"""
+    def disable_editor(route):
+        response = route.fetch()
+        if not response.ok:
+            route.fulfill(response=response)
+            return
+        body = response.json()
+        identity = body['user'] if route.request.url.partition('?')[0] == BASE + '/api/state' else body
+        identity['repeat_rule_editor'] = False
+        route.fulfill(response=response, json=body)
+
+    # 訪客請求帶時區，之後讀取世界時也可能用 world.user 更新身份。
+    identity_urls = {BASE + path for path in ('/api/auth/me', '/api/auth/guest', '/api/state')}
+    page.route(lambda url: url.partition('?')[0] in identity_urls, disable_editor)
+    page.goto(BASE)
+    dismiss_intro(page)
+    for label in ('開始我的目標', '多益 800', '下一步', '30 天'):
+        page.get_by_role('button', name=label, exact=True).click()
+    expect(page.get_by_role('heading', name='每天做這三件事', exact=True)).to_be_visible()
+    disclosure = page.get_by_text('調整天數', exact=True).first
+    expect(disclosure).to_be_visible()
+    expect(page.locator('.gj-calendar')).to_have_count(0)
+    disclosure.click()
+    editor = page.locator('.gj-calendar')
+    expect(editor.get_by_role('button', name='按週檢視', exact=True)).to_be_visible()
+    expect(editor.get_by_role('button', name='按月檢視', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name='重複規則')).to_have_count(0)

@@ -37,6 +37,7 @@ const OnboardingUI = (() => {
   }
   function view(route) {
     const d = current(), step = routes.indexOf(route)+1;
+    const showRepeatEditor = step === 3 && GoalsUI.repeatEditorEnabled();
     let fields;
     if (step === 1) {
       fields = `<div class="start-options">${OnboardingModel.examples.map((title,i) =>
@@ -50,11 +51,15 @@ const OnboardingUI = (() => {
     } else {
       fields = `<p>先從小的開始，之後隨時可以改。</p>${d.actions.map((a,i) =>
         `<div class="start-habit"><div class="field"><label for="start-habit-${i}">習慣 ${i+1}</label><input id="start-habit-${i}" data-start-habit="${i}" maxlength="160" value="${esc(a.title)}"></div>
-        <details><summary>調整天數</summary><div data-start-calendar="${i}"></div></details></div>`
+        ${showRepeatEditor
+          ? `<div data-start-calendar="${i}">${GoalsUI.calendar(a,i,d.start,d.deadline,'start')}</div>`
+          : `<details><summary>調整天數</summary><div data-start-calendar="${i}"></div></details>`}</div>`
       ).join('')}<button class="primary space-top">就這樣開始</button>`;
     }
+    const habitsTitle = showRepeatEditor ? '設定三個習慣' :
+      d.example === '每週運動 3 次' ? '週一、三、五做這三件事' : '每天做這三件事';
     return `<section class="narrow start-flow"><div class="start-progress"><progress max="3" value="${step}" aria-label="首次設定進度"></progress><span>${step}/3</span></div>
-      <h1 tabindex="-1">${['你想完成什麼？','預計什麼時候完成？',d.example==='每週運動 3 次'?'週一、三、五做這三件事':'每天做這三件事'][step-1]}</h1>
+      <h1 tabindex="-1">${['你想完成什麼？','預計什麼時候完成？',habitsTitle][step-1]}</h1>
       <form id="start-form" class="card" data-step="${step}">${fields}</form>
       ${step>1?link(routes[step-2],'上一步','text-button'):''}</section>`;
   }
@@ -129,8 +134,17 @@ const OnboardingUI = (() => {
       const emptySchedule = d.actions.findIndex(action => !action.dates.length);
       if (emptySchedule !== -1) {
         const panel = form.querySelector(`[data-start-calendar="${emptySchedule}"]`);
-        panel.closest('details').open = true;
-        panel.closest('details').querySelector('summary').focus();
+        const disclosure = panel.closest('details');
+        if (disclosure) {
+          disclosure.open = true;
+          disclosure.querySelector('summary').focus();
+        } else {
+          const weeklyButton = panel.querySelector('[data-gj="cycle-week"]');
+          // 等共用提交監聽顯示錯誤並恢復按鈕後，再聚焦仍在畫面上的控制項。
+          setTimeout(() => {
+            if (weeklyButton?.isConnected && !weeklyButton.disabled) weeklyButton.focus();
+          }, 0);
+        }
         throw new Error(`請為習慣 ${emptySchedule + 1} 至少安排一天。`);
       }
       const title = d.title.trim();

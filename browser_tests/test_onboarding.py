@@ -28,7 +28,10 @@ def test_deadline_presets_with_old_goals_asset_cached(page):
 
     page.route(BASE + '/static/goals.js', cached_goals)
     page.route(BASE + '/static/goals.js?v=20261203', cached_goals)
-    with page.expect_request(re.compile(r'/static/goals\.js\?v=20261206c$')):
+    with (
+        page.expect_request(re.compile(r'/static/goals\.js\?v=20261206d$')),
+        page.expect_request(re.compile(r'/static/onboarding\.js\?v=20261206e$')),
+    ):
         page.goto(BASE)
     dismiss_intro(page)
     for label in ('開始我的目標', '多益 800', '下一步'):
@@ -101,7 +104,8 @@ def test_first_goal_birth_and_four_tabs(page, width, reduced):
         page.get_by_role('button', name='自己選日期').click()
         page.get_by_label('截止日').fill(deadline)
         page.get_by_role('button', name='下一步').click()
-    expect(page.get_by_role('heading', name='每天做這三件事')).to_be_visible()
+    habits_title = '設定三個習慣' if me['repeat_rule_editor'] else '每天做這三件事'
+    expect(page.get_by_role('heading', name=habits_title)).to_be_visible()
     for i, title in enumerate(['背 20 個單字', '聽力 1 回', '做 10 題閱讀']):
         expect(page.get_by_label(f'習慣 {i+1}', exact=True)).to_have_value(title)
 
@@ -113,8 +117,10 @@ def test_first_goal_birth_and_four_tabs(page, width, reduced):
     expect(page.locator('#notice')).to_contain_text('每個習慣都要有名稱')
     assert page.request.get(BASE+'/api/state').status == 409
     first.fill('背 20 個單字')
-    page.get_by_text('調整天數', exact=True).first.click()
-    day = page.get_by_role('button', name=today.isoformat(), exact=True)
+    if not me['repeat_rule_editor']:
+        page.get_by_text('調整天數', exact=True).first.click()
+    editor = page.locator('.gj-calendar').first
+    day = editor.get_by_role('button', name=today.isoformat(), exact=True)
     expect(day).to_have_attribute('aria-pressed', 'true')
     day.click()
     expect(day).to_have_attribute('aria-pressed', 'false')

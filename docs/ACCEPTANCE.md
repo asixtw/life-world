@@ -1,5 +1,11 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-06 LWP-26 排程入口一致
+
+- `candidate/1206c` 的 Node 兩次回歸紅燈分別重現首次設定只顯示收合區，以及舊曆改動後誤用過期規則。實作後全套 131 passed／0 failed／0 skipped，涵蓋每週、兩種每月規則、手動例外與重開直接保存。
+- SQLite 透過既有 TestClient 喚醒相容層，920 passed／0 failed／104 skipped／1 xfailed。兩個相關瀏覽器測試檔共收集 13 個案例。Chromium 與 PostgreSQL 為 NOT RUN。[重複規則規格](REPEAT_RULE_SPEC.md)
+- 沙箱外 Chromium core 初跑為 100 passed／2 failed／1 skipped（測試時鐘）。修正清空安排後的焦點時序及關閉旗標案例的身份攔截後，相關 13 案全過；全套重跑 102 passed／1 skipped。Node frontend_*.cjs 為 131 passed／0 failed／0 skipped。
+
 ## 2026-12-06 Alpha 每日業務寫入額度
 
 - 1206b 候選修正沿用既有 `window_started_at`，以台北當日午夜的 UTC 時間作為日額度標記。標記不同即在首次寫入時歸 1，涵蓋當天白天的舊桶、昨天的桶及時鐘倒退。shared 來源閘以每日全站 20000 次的約 15% 設預設 3000 次／小時，再與每日全站上限取較小值。此輪無 schema 變更。

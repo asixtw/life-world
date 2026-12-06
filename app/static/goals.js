@@ -78,6 +78,10 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
 
   function changeLegacyCalendar(target, a, start, end, reviewing) {
     const {gj:action, date, day:raw} = target.dataset;
+    // 旗標再開啟時，從舊曆最新的日期與週期還原，避免沿用已過期的草稿規則。
+    if (['cycle-week', 'cycle-month', 'toggle-day', 'weekday', 'weekdays', 'daily', 'clear'].includes(action)) {
+      delete a.repeatEditor;
+    }
     if (action === 'cycle-week' || action === 'cycle-month') {
       // 舊編輯器的週期只控制檢視，切換時保留已選日期。
       a.cycle = action === 'cycle-week' ? 'week' : 'month';
@@ -478,5 +482,5 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     } catch(error){showError(error);} // 不清空使用者設定。
     finally {release();}
   }); // 結束日期與導覽事件。
-  return {form,list,detail,submit,open,labels,today,capture,add,allDays,weeklyEditor,calendar,changeCalendar,calendarFocus,completionReview,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
+  return {form,list,detail,submit,open,labels,today,capture,add,allDays,weeklyEditor,repeatEditorEnabled,calendar,changeCalendar,calendarFocus,completionReview,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
 })(); // 不建立另一個路由系統或資料庫。
