@@ -24,6 +24,7 @@
 |---|---|
 | [產品基準](PRODUCT_BASELINE.md) | 共用名詞、核心旅程、不變條件、已實作與缺口 |
 | [社交挑戰循環](social-challenge-loop.md) | 2026-12-06 草案，官方題卡、熟人分享、個人回報及驗證 |
+| [五人紙卡測試包](paper-card-test-kit.md) | 2026-12-06，依已核准規格供 Boyi 本人傳送的紙卡測試文案與觀察表 |
 | [單一目標與三個習慣](GOAL_FLOW_ACCEPTANCE.md) | v0.4 建立、日期安排、回顧、歷史與本輪實測 |
 | [習慣調整與完整原型](HABIT_WIREFRAME_ACCEPTANCE.md)／[Wireframe 入口](../collaboration/flow-wireframe/README.md) | 明日起用量版本、修改與衝突退路；完整流程展示，錄音／辨識／夜間明標模擬 |
 | [素材流程驗收](MEDIA_COMPONENTS_ACCEPTANCE.md)／[元件與辨識契約](team/MEDIA_COMPONENT_CONTRACT.md) | 本機錄音、附件、校對與裝置草稿已接入；外部辨識、雲端素材及正式人物建檔待審 |
