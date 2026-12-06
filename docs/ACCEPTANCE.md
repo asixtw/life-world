@@ -1,5 +1,12 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-06 目標重複規則
+
+- Node 初始規則測試 0 passed／6 failed，實作後規則及編輯器 8 passed／0 failed。首次設定 Node 回歸 7 passed／0 failed。
+- 唯讀月曆及首頁習慣的 pytest 分別為 5 passed／0 failed、8 passed／0 failed。直接用既有目標服務及隔離 SQLite 驗證建立、回讀與延長，均符合預期。額外的 HTTP TestClient 驗證停在測試環境初始化。
+- Chromium 因沙箱拒絕本機連接埠綁定及 Chromium 程序的 `shutdown` 而無法執行頁面驗收。pytest 顯示 4 failed／29 errors，皆發生於啟動。本輪畫面、三下孵化回歸及截圖為 NOT RUN。乾淨基準重現啟動錯誤。
+- 已實作於分支 feat/repeat-rule，待 Boyi 驗收。[重複規則與驗收案例](REPEAT_RULE_SPEC.md)
+
 ## 2026-12-01 PR #30 四首情境底樂
 
 - Node 全套 116 passed／0 failed／0 skipped。pytest 全套 885 passed／0 failed／104 skipped／1 xfailed。Chromium 全套 420 passed／0 failed／0 skipped。

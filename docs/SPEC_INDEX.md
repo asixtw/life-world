@@ -68,6 +68,7 @@ App 儲存庫外的原型與完整工作區沒有隨這次提交上傳；共同�
 
 - [Goal Detail v0.2 產品規格](team/goal-detail/PRODUCT_SPEC_v0.2.md)／[UI交接參考](team/goal-detail/UI_COMPONENT_SPEC_v0.2.md)：本輪詳情重構，實作差異與驗收見[Dashboard紀錄](GOAL_DASHBOARD.md)。
 
+- [目標重複規則](REPEAT_RULE_SPEC.md)。已實作於分支 feat/repeat-rule，待 Boyi 驗收。
 - [HabitScheduleDisclosure v0.3來源](team/goal-detail/HABIT_SCHEDULE_v0.3.md)／[月曆實作與驗收](HABIT_SCHEDULE_ACCEPTANCE.md)：只讀排程，不含每日實際投入API。
 
 - [首頁三習慣摘要與驗收](HOME_HABIT_OVERVIEW.md)：首頁單一挑戰、精確用量及下一安排；[來源包](team/home-habits/README.md)。

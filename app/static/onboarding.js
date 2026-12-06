@@ -28,6 +28,7 @@ const OnboardingUI = (() => {
       const titles = d.actions?.map(action => action.title) ?? OnboardingModel.habitTitles(d.title.trim(),d.example);
       d.actions = titles.map(title => ({
         title, unit:'次', per_occurrence:'1', cycle:schedule.cycle, weekdays:[...schedule.weekdays], dates:[...schedule.dates],
+        repeatEditor:GoalsUI.weeklyEditor([...schedule.weekdays]),
       }));
       d.deadline = deadline;
       d.start = start;
@@ -106,9 +107,7 @@ const OnboardingUI = (() => {
         const d = current(), panel = target.closest('[data-start-calendar]');
         GoalsUI.changeCalendar(target,d.actions[Number(target.dataset.index)],d.start,d.deadline);
         showCalendar(panel);
-        const {gj,date,day} = target.dataset;
-        const selector = `[data-gj="${gj}"]${date?`[data-date="${date}"]`:''}${day?`[data-day="${day}"]`:''}`;
-        panel.querySelector(selector)?.focus({preventScroll:true});
+        GoalsUI.calendarFocus(panel, target);
       }
     } catch (error) {showError(error);}
   });
@@ -126,6 +125,13 @@ const OnboardingUI = (() => {
       if (blank) {
         blank.focus();
         throw new Error('每個習慣都要有名稱');
+      }
+      const emptySchedule = d.actions.findIndex(action => !action.dates.length);
+      if (emptySchedule !== -1) {
+        const panel = form.querySelector(`[data-start-calendar="${emptySchedule}"]`);
+        panel.closest('details').open = true;
+        panel.closest('details').querySelector('summary').focus();
+        throw new Error(`請為習慣 ${emptySchedule + 1} 至少安排一天。`);
       }
       const title = d.title.trim();
       const actions = d.actions.map(({unit,per_occurrence,dates,weekdays,cycle},i) =>

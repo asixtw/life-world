@@ -1,21 +1,30 @@
 .gj-calendar { margin-top: 20px; } /* 讓數量與日期設定有清楚層次。 */
 .gj-weekdays, .gj-date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; } /* 一週七欄且允許手機縮排。 */
 .gj-weekdays button { padding: 10px 0; min-width: 0; } /* 保留可觸控的星期選項。 */
-/* 沿用按月檢視的深綠，並以勾號區分選取狀態。 */
-.gj-weekdays button[aria-pressed="true"] {
-  background: var(--green);
-  border-color: var(--green);
+/* 選取型按鈕以深綠及勾號呈現，快捷套用另用外框。 */
+.gj-weekdays button[aria-pressed="true"], .gj-ordinals button[aria-pressed="true"] {
+  background: #204B40;
+  border-color: #204B40;
   color: #fff;
   white-space: nowrap;
 }
-.gj-weekdays button[aria-pressed="true"]::before {
+.gj-weekdays button[aria-pressed="true"]::before, .gj-ordinals button[aria-pressed="true"]::before {
   content: "✓" / "";
   margin-inline-end: .15em;
 }
+.gj-weekdays [data-day="last"] { grid-column: span 3; }
+.gj-repeat-kinds, .gj-ordinals, .gj-shortcuts { margin-bottom: 8px; }
+.gj-shortcuts { align-items: center; margin-top: 8px; }
+.gj-shortcuts .gj-shortcut { background: transparent; border: 1px solid #204B40; color: #204B40; }
+.gj-date-grid[aria-hidden] { text-align: center; }
+.gj-legend { margin: 8px 0 0; }
+.gj-month-note { color: #77501b; }
 .gj-month-title { display: flex; align-items: center; justify-content: space-between; margin: 16px 0; gap: 8px; } /* 日期導覽方向固定。 */
 .gj-day { border: 1px solid #c6d9cc; border-radius: 12px; background: #fffdfa; color: #325548; min-width: 0; min-height: 54px; padding: 6px 1px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; } /* 小螢幕仍顯示日期與安排語意。 */
 .gj-day small { font-size: 10px; line-height: 1.2; } /* 不使用完成打勾混淆狀態。 */
 .gj-day.selected { background: #dcece2; border: 2px solid #60987e; color: #254b3a; } /* 日期安排與未選日期可區分。 */
+.gj-day.gj-added { border: 2px dashed #204B40; }
+.gj-day.gj-excluded { background: #f8efe5; border: 2px dashed #92643b; color: #674523; }
 .gj-day:disabled { opacity: .38; background: #eceeea; cursor: default; } /* 目標期間外不可編輯。 */
 .gj-day:focus-visible, .gj-weekdays button:focus-visible { outline: 3px solid #5c89b6; outline-offset: 2px; } /* 鍵盤操作可看見焦點。 */
 .gj-summary-item { padding: 16px 0; border-bottom: 1px solid #e1e8df; } /* 三個習慣與來源分段清楚。 */

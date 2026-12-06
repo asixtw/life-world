@@ -220,7 +220,7 @@ def test_recorder_releases_tracks_when_leaving_voice(page, next_tab):
     assert calls == []
 
 
-def test_month_week_switch_keeps_dates_and_real_period(page):
+def test_month_week_repeat_changes_schedule_and_keeps_real_calendar(page):
     # 現有月份元件必須保留，不用七顆展示勾選取代真實日曆。
     page.goto(BASE)
     me = page.request.post(BASE + '/api/auth/guest').json()
@@ -234,14 +234,16 @@ def test_month_week_switch_keeps_dates_and_real_period(page):
     page.locator('#outcome').fill('完成作品')
     page.locator('#goal-deadline').fill((today + timedelta(days=65)).isoformat())
     page.get_by_role('button', name='下一步').click()
-    expect(page.get_by_role('button', name='按月檢視')).to_have_attribute('aria-pressed', 'true')
+    expect(page.get_by_role('button', name='每週', exact=True)).to_have_attribute('aria-pressed', 'true')
     page.get_by_role('button', name='每天', exact=True).click()
-    before = page.locator('.gj-schedule-summary').inner_text()
-    page.get_by_role('button', name='按週檢視').click()
-    expect(page.locator('.gj-day')).to_have_count(7)
-    page.get_by_role('button', name='按月檢視').click()
-    assert page.locator('.gj-schedule-summary').inner_text() == before
+    expect(page.locator('.gj-schedule-summary')).to_contain_text('安排 66 天')
+    page.get_by_role('button', name='每月', exact=True).click()
+    page.get_by_role('button', name='最後一天', exact=True).click()
+    expect(page.locator('.gj-schedule-summary')).to_contain_text('每月最後一天')
     assert page.locator('.gj-day').count() in (28, 29, 30, 31)
+    expect(page.locator('.gj-day[aria-pressed=true]')).to_have_count(1)
+    page.get_by_role('button', name='每週', exact=True).click()
+    expect(page.locator('.gj-schedule-summary')).to_contain_text('安排 66 天')
     expect(page.locator('.gj-calendar')).to_contain_text('安排不代表已完成')
 
 

@@ -91,7 +91,7 @@ test('每週運動只安排期間內的週一、三、五，其他範例維持�
     cycle:'week', weekdays:[0,2,4], dates:['2026-10-30','2026-11-02','2026-11-04'],
   });
   assert.deepEqual(habitSchedule('多益 800', days), {
-    cycle:'month', weekdays:[0,1,2,3,4,5,6], dates:days,
+    cycle:'week', weekdays:[0,1,2,3,4,5,6], dates:days,
   });
 });
 
