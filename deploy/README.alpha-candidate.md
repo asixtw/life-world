@@ -32,11 +32,23 @@ SQL為review-only、顯式交易。不用IF NOT EXISTS吞錯；重跑CREATE表�
 |LIFEWORLD_DB_PASSWORD|專用Alpha DB Secret名稱／固定版本占位，不填值|
 |LIFEWORLD_AUTH_RATE_SECRET|專用Alpha HMAC Secret名稱／固定版本占位，不填值|
 |LIFEWORLD_ALPHA_WORLDS_TOTAL / WORLDS_DAILY|30 / 20，候選易耗盡上限|
-|LIFEWORLD_ALPHA_OWNER_WRITES / GLOBAL_WRITES|100 / 3000|
+|LIFEWORLD_ALPHA_OWNER_WRITES|500 次／日（每個 owner）|
+|LIFEWORLD_ALPHA_GLOBAL_WRITES|20000 次／日（全站）|
 |LIFEWORLD_ALPHA_WRITES_ENABLED|true；停寫須部署新revision並處理舊tag|
 |LIFEWORLD_DB_POOL_SIZE|4候選|
 
 app/serve.py在Alpha關閉Uvicorn proxy_headers自動改寫；實際peer與轉送鏈需OwnerPRIVATE環境驗證。Origin為空時現有app/main.py以request.base_url推導，不能把空ENV視為指定localhost或HTTPS；Alpha必須明填。
+
+## 業務寫入每日額度
+
+`LIFEWORLD_ALPHA_OWNER_WRITES` 與 `LIFEWORLD_ALPHA_GLOBAL_WRITES` 沿用原名，語意改為每日上限。SQLite 與 PostgreSQL 都以 Asia/Taipei 的 00:00 為日界，與 App 的台北日期一致。使用者與客服可按「今天的次數、明天恢復」溝通，恢復時間不受第一次寫入的時間影響。
+
+額度估算以 Alpha 訪客世界總量 500、每天新增 100 為背景，預估每日約 200 人活躍（新訪客 100、回流約 100）。每人每日 500 次給測試與反覆操作保留空間。全站每日 20000 次相當於 200 人各寫約 100 次（個人上限的 1/5），或 40 名重度測試者各寫滿 500 次。20000 遠低於理論上限 500 × 500 = 250000，可限制資料庫負載。Revision 00073 的全站終身上限已設為 20000，改為每日後維持同一數量級。上表的 30／20 是候選的訪客建立設定，和容量估算的 500／100 用途不同。
+
+- 先檢查全站，再檢查個人。兩者皆回 HTTP 409。全站用 `alpha_global_daily_limit`，文案為「今天全站的寫入次數已用完，明天會重新計算；已保存內容仍可查看。」個人用 `alpha_owner_daily_limit`，文案為「你今天的寫入次數已用完，明天會重新計算；已保存內容仍可查看。」日誌只記錄滿額桶別。
+- 在同一寫入交易先核對 `request_id` 收據。原請求與指紋相符時沿用既有結果，兩個每日桶皆免扣。新寫入與扣次一起提交或回滾。
+- 啟用新版本後，起始時間早於台北今日 00:00 的既有終身桶會在首次成功寫入時原地重新計次。沿用 `auth_rate_buckets.window_started_at`，資料列保留。當天起始的舊桶會在下一個台北日界後重新計次。
+- 來源閘維持 3600 秒滾動視窗，仍計入重送與無效請求。shared 模式沿用 `max(alpha_source_writes, alpha_global_writes)` 選取來源上限，因此使用新全站預設值的 shared 環境會套用 20000 的小時上限。業務停寫仍由 `LIFEWORLD_ALPHA_WRITES_ENABLED` 控制。
 
 ## 建置與版本
 
@@ -51,7 +63,7 @@ app/serve.py在Alpha關閉Uvicorn proxy_headers自動改寫；實際peer與轉�
 
 預建帳號由Owner／DBA在隔離Alpha庫依核准程序建立，只保存密碼hash；此輪沒有建立雲端帳號、傳送密碼或交付含密碼的名單。帳號數及重設／撤銷流程需Owner確認；不要從main複製私人帳號與密碼。未知帳號回401，不自動建立。
 
-匿名世界30總量／24h20只約束guest建立；DBA預建帳號不經guest配額，不能將兩者合計稱30世界硬上限。預建數量另核准；登入來源30/15m、全域3000/24h仍生效；每owner與全域業務寫入配額維持。正確密碼可越過軟帳號失敗桶，但不能越過來源／全域限流。
+匿名世界30總量／24h20只約束guest建立；DBA預建帳號不經guest配額，不能將兩者合計稱30世界硬上限。預建數量另核准；登入來源30/15m、全域3000/24h仍生效；業務寫入依上述每人與全站每日額度。正確密碼可越過軟帳號失敗桶，但不能越過來源／全域限流。
 
 零目標registered首登走個人資料→三習慣／目標→Lumi；第二裝置獨立登入回讀同owner資料，登出只撤銷該Session。登入不合併匿名訪客世界；若目前有訪客，需CSRF與明確捨棄訪客確認。原訪客資料不移轉、不宣稱可恢復。
 

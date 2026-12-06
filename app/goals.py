@@ -6,6 +6,7 @@ from decimal import Decimal  # 精確保存習慣數量。
 import json  # 保存排程與回顧快照。
 from uuid import uuid4  # 產生固定識別碼。
 from zoneinfo import ZoneInfo  # 使用目標固定時區。
+from .auth_rate_limit import receipt_write
 from .postgres import execute_batch
 from .errors import require  # 沿用可識別的領域錯誤。
 from .schemas import format_decimal  # 沿用精確數量格式。
@@ -38,7 +39,7 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
         require(len(weekdays) == len(set(weekdays)) and all(0 <= day <= 6 for day in weekdays), 422, 'invalid_weekdays', '星期必須是不重複的 0 至 6。')  # 回顧沿用同樣限制。
 
     def create_goal(self, owner, data):  # 同一交易保證只啟動一個目標。
-        with self.db.connect(write=True, owner=owner) as c:  # 寫鎖序列化兩個視窗的競爭。
+        with receipt_write(self.db, owner) as (c, charge):  # 寫鎖序列化兩個視窗的競爭。
             users, receipts, open_goals = execute_batch(c, [
                 ('SELECT * FROM users WHERE id=?', (owner,)),
                 (self._RECEIPT, (owner, 'goal:create', data.request_id)),
@@ -50,6 +51,7 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
                 require(bool(user['bio'] and user['name']), 409, 'bio_required', '請先完成 Bio。')
             cached, fingerprint = self._check_receipt(receipts.fetchone(), data.model_dump(mode='json'))
             if cached: return cached  # 不因後來結束而重建舊請求。
+            charge()
             require(not open_goals.fetchone(), 409, 'open_goal_exists', '先完成或結束目前挑戰，再開始下一個目標。')  # 舊多目標與待回顧同樣阻擋。
             start = self._goal_today(user)  # 由伺服器決定開始日期。
             require(data.deadline >= start, 422, 'invalid_deadline', '截止日不可早於今天。')  # 不預填或推定期限。
@@ -235,13 +237,14 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
         return statements
 
     def review_goal(self, owner, goal_id, data):  # 設定舊目標、調整安排、延長或結束。
-        with self.db.connect(write=True, owner=owner) as c:  # 與版本、歷史及去重一起提交。
+        with receipt_write(self.db, owner) as (c, charge):  # 與版本、歷史及去重一起提交。
             goal = self._goal(c, goal_id, owner)  # 先核對所有權，避免透露他人資源。
             user = self._onboarded(c, owner)  # 再核對自身引導狀態。
             payload = dict(data.model_dump(mode='json'), goal_id=goal_id)  # 去重包含完整選擇。
             operation = 'goal:review:' + goal_id  # 不同目標各自隔離。
             cached, fingerprint = self._cached(c, owner, operation, data.request_id, payload)  # 相同成功請求可重試。
             if cached: return cached  # 不再延長或結束第二次。
+            charge()
             require(goal['revision'] == data.expected_revision, 409, 'revision_conflict', '目標已有更新，請重新檢視再確認。')  # 不覆寫新狀態。
             require(goal['status'] not in {'completed', 'ended'}, 409, 'goal_closed', '歷史目標只供回顧，不能恢復或修改。')  # 不提供重試捷徑。
             today, now = self._goal_today(user, goal), self.now().isoformat()  # 同一操作使用固定時間。
@@ -291,7 +294,7 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
             return result  # 回傳新版本。
 
     def accept_pending(self, owner, goal_id, pending_id, data):  # 延長後逐筆人工採計，不重新確認經歷。
-        with self.db.connect(write=True, owner=owner) as c:  # 同時處理採計、版本與去重。
+        with receipt_write(self.db, owner) as (c, charge):  # 同時處理採計、版本與去重。
             user = self._onboarded(c, owner)  # 核對帳號。
             goal = self._goal(c, goal_id, owner)  # 核對目標歸屬。
             pending = c.execute('SELECT p.*,e.occurred_at FROM pending_contributions p JOIN experiences e ON e.id=p.experience_id WHERE p.id=? AND p.goal_id=? AND p.owner_id=?', (pending_id, goal_id, owner)).fetchone()  # 不允許跨目標或跨帳號。
@@ -300,6 +303,7 @@ class GoalsMixin:  # 擴充既有服務，不更換技術或 owner。
             payload = dict(data.model_dump(mode='json'), goal_id=goal_id)  # 指紋包含數量與版本。
             cached, fingerprint = self._cached(c, owner, operation, data.request_id, payload)  # 成功後可安全重試。
             if cached: return cached  # 不重複寫 contribution。
+            charge()
             require(goal['revision'] == data.expected_revision, 409, 'revision_conflict', '目標已有更新，請重新檢視。')  # 使用最新版本。
             require(goal['status'] == 'active' and pending['status'] == 'pending', 409, 'pending_not_applicable', '請先延長挑戰；歷史或已處理貢獻不能再次採計。')  # 不自動恢復歷史。
             occurred = datetime.fromisoformat(pending['occurred_at']).astimezone(ZoneInfo(goal['schedule_timezone'])).date()  # 依原目標時區判定活動日期。

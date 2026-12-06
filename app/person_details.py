@@ -1,6 +1,7 @@
 """人物生日與任職的結構化服務；與Confirm共用連線，歷史不可因新值被刪除。"""
 from uuid import uuid4
 from pydantic import ValidationError
+from .auth_rate_limit import receipt_write
 from .errors import require
 from .schemas import BirthdayValue, EmploymentValue
 
@@ -114,12 +115,13 @@ class PersonDetailsMixin:
 
     def write_person_details(self,owner,pid,data,kind,employment_id=None):
         """獨立詳情頁修改亦有去重及版本；與Confirm低階寫入共用，不開第二套人物主檔。"""
-        with self.db.connect(write=True,owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._details_person(c,owner,pid,True)
             require(data.confirmed,422,'confirmation_required','請先核對要保存的資料。')
             operation='person-details:'+kind+':'+pid+(':'+employment_id if employment_id else '')
             cached,fingerprint=self._cached(c,owner,operation,data.request_id,data.model_dump(mode='json'))
             if cached:return cached
+            charge()
             if kind=='birthday':
                 result=self._set_birthday(c,owner,pid,data.value,data.source,data.expected_revision)
             else:
@@ -129,12 +131,13 @@ class PersonDetailsMixin:
 
     def withdraw_person_detail_source(self,owner,pid,data,kind,employment_id=None):
         """只撤回指定目前值的來源；保留原值/舊版本，不替使用者判斷其他資料或刪除經歷。"""
-        with self.db.connect(write=True,owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._details_person(c,owner,pid,True)
             require(data.confirmed,422,'confirmation_required','請先確認撤回這筆人物資訊的來源。')
             operation='person-details:withdraw:'+kind+':'+pid+(':'+employment_id if employment_id else '')
             cached,fingerprint=self._cached(c,owner,operation,data.request_id,data.model_dump(mode='json'))
             if cached:return cached
+            charge()
             if kind=='birthday':
                 current=self._birthday_current(c,owner,pid)
             else:

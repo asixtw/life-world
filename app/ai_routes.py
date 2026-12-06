@@ -4,6 +4,7 @@ from typing import Literal
 from uuid import uuid4
 from fastapi import Request
 from pydantic import BaseModel,ConfigDict,Field,field_validator
+from .auth_rate_limit import receipt_write
 from .ai_runtime import AIRuntime
 from .ai_draft_consent import DraftAIConsent
 from .errors import require
@@ -98,12 +99,13 @@ def install(app):
     @app.post('/api/experiences/{experience_id}/tasks',status_code=201,tags=['AI drafts'])
     def confirm_tasks(experience_id:str,request:Request,data:TasksConfirm):
         who=owner(request);experience(who,experience_id)
-        with service.db.connect(write=True,owner=who) as c:
+        with receipt_write(service.db, who) as (c, charge):
             service._people_user(c,who)
             require(c.execute('SELECT id FROM experiences WHERE id=? AND owner_id=?',(experience_id,who)).fetchone() is not None,404,'not_found','找不到可存取的經歷。')
             payload={'experience_id':experience_id,'tasks':data.tasks}
             cached,fingerprint=service._cached(c,who,'confirmed_followup_tasks',data.request_id,payload)
             if cached:return cached
+            charge()
             tasks=[]
             for title in data.tasks:
                 identifier=str(uuid4());c.execute('INSERT INTO tasks(id,owner_id,experience_id,title,done) VALUES (?,?,?,?,FALSE)',(identifier,who,experience_id,title));tasks.append({'id':identifier,'title':title,'done':False})

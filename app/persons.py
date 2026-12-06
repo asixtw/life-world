@@ -17,6 +17,7 @@ import json
 import unicodedata
 from uuid import uuid4
 
+from .auth_rate_limit import receipt_write
 from .errors import require
 from . import relation_sources
 
@@ -156,11 +157,12 @@ class PersonsMixin:
     def create_unified_person(self, owner, data):
         """新增人物：同名可並存；request_id 防重送；來源標記為 manual。"""
         self._persons_enabled()
-        with self.db.connect(write=True, owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._people_user(c, owner)
             cached, fingerprint = self._cached(c, owner, 'persons:create', data.request_id, data.model_dump(exclude={'request_id'}))
             if cached:
                 return cached
+            charge()
             person_type, person_subtype = resolve_type(data.person_type, data.person_subtype)
             person_id = uid()
             # 舊欄位 role 沿用舊建立流程的規則（多角色以頓號串接），讓舊人物頁仍能顯示。
@@ -222,13 +224,14 @@ class PersonsMixin:
     def set_unified_person_status(self, owner, person_id, data):
         """封存或恢復人物；不刪除任何人物、經歷、關係或設定。"""
         self._persons_enabled()
-        with self.db.connect(write=True, owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._people_user(c, owner)
             row = self._person_row(c, owner, person_id)
             op = 'persons:status:' + person_id
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump(exclude={'request_id'}))
             if cached:
                 return cached
+            charge()
             self._revision(row, data.expected_revision)
             c.execute('UPDATE people SET status=?,revision=revision+1 WHERE id=? AND owner_id=?', (data.status, person_id, owner))
             result = person_dto(self._person_row(c, owner, person_id))
@@ -300,13 +303,14 @@ class PersonsMixin:
     def save_unified_profile(self, owner, person_id, data):
         """保存人物設定：新增一筆 notes（舊版保留），expected_profile_id 必須是目前最新版（第一次為 null）。"""
         self._persons_enabled()
-        with self.db.connect(write=True, owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._people_user(c, owner)
             row = self._person_row(c, owner, person_id)
             op = PROFILE_OPERATION + person_id
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump(exclude={'request_id'}))
             if cached:
                 return cached  # 已成功的相同請求（即使之後人物被封存）回原本的成功回執，不產生新版本
+            charge()
             require(row['status'] == 'active', 409, 'person_archived', '已封存的人物不能新增人物設定；恢復後即可編輯。')
             if data.generation_id is not None:  # AI 來源：必須是本人、這位人物、成功的人物設定生成
                 generation = c.execute("SELECT input_json FROM ai_generations WHERE id=? AND owner_id=? AND module='person_profile' AND status='succeeded'",

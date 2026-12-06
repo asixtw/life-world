@@ -61,14 +61,16 @@ def test_total_world_capacity_is_shared_across_apps(alpha,tmp_path):
     assert count(app,'users')==3 and count(app,'sessions')==3
 
 
-def test_owner_write_capacity_and_failure_rollback(alpha,tmp_path):
+def test_owner_daily_write_capacity_preserves_saved_profile(alpha,tmp_path):
     app,clock=alpha
     app=create_app(tmp_path,settings=replace(app.state.settings,alpha_owner_writes=2),clock=lambda:clock[0])
     with Client(app) as c:
         me=c.post('/api/auth/guest').json();c.headers['X-CSRF-Token']=me['csrf_token']
         assert c.put('/api/profile',json={'name':'Alpha','bio':'合成','timezone':'UTC'}).status_code==200
         assert c.put('/api/profile',json={'name':'Alpha2','bio':'合成','timezone':'UTC'}).status_code==200
-        assert c.put('/api/profile',json={'name':'Alpha3','bio':'合成','timezone':'UTC'}).status_code==409
+        denied = c.put('/api/profile', json={'name':'Alpha3','bio':'合成','timezone':'UTC'})
+        assert denied.status_code == 409
+        assert denied.json()['error']['code'] == 'alpha_owner_daily_limit'
         assert c.get('/api/auth/me').json()['name']=='Alpha2'
 
 

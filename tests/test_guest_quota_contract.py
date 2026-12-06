@@ -2,6 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime,timedelta,timezone
+import hashlib
+import hmac
 import os
 import secrets
 import pytest
@@ -142,5 +144,138 @@ def test_lifetime_creation_receipt_is_not_only_active_guest_count(quota_app):
         db.execute("UPDATE auth_rate_buckets SET attempts=3 WHERE scope='alpha_worlds_total'")
     with request_client(app) as c:
         r=c.post('/api/auth/guest');assert r.status_code==409
+        # 此代碼屬訪客開世界的終身桶，與每日業務寫入桶無關。
         assert r.json()['error']['code']=='alpha_capacity_reached'
     assert count(app,'users')==0
+
+
+def write_attempts(app, owner):
+    """只讀取業務桶，來源桶雖共用 scope 但使用獨立 HMAC key。"""
+    secret = app.state.settings.auth_rate_secret.encode()
+    with app.state.service.db.connect() as db:
+        return tuple(db.execute(
+            'SELECT attempts FROM auth_rate_buckets WHERE scope=? AND key_hash=?',
+            (scope, hmac.new(secret, (scope+'\0'+key).encode(), hashlib.sha256).hexdigest()),
+        ).fetchone()['attempts'] for scope, key in
+            [('alpha_writes_total', 'all'), ('alpha_owner_writes', owner)])
+
+
+@pytest.mark.parametrize('owner_limit,global_limit,scope,code,message', [
+    (1, 4, 'alpha_owner_writes', 'alpha_owner_daily_limit', '你今天的寫入次數已用完'),
+    (4, 1, 'alpha_writes_total', 'alpha_global_daily_limit', '今天全站的寫入次數已用完'),
+    (1, 1, 'alpha_writes_total', 'alpha_global_daily_limit', '今天全站的寫入次數已用完'),
+])
+def test_write_buckets_reset_at_taipei_midnight(quota_app, caplog, owner_limit, global_limit, scope, code, message):
+    from conftest import guest
+    make, now = quota_app
+    app = make(alpha_owner_writes=owner_limit, alpha_global_writes=global_limit)
+    with request_client(app) as c:
+        owner = guest(c)['owner_id']
+        profile = {'name': 'SyntheticQuotaName', 'bio': '合成', 'timezone': 'UTC'}
+        assert c.put('/api/profile', json=profile).status_code == 200
+        now[0] = now[0].replace(hour=15, minute=59)
+        denied = c.put('/api/profile', json=profile)
+        assert denied.status_code == 409
+        assert denied.json()['error'] == {
+            'code': code, 'message': message + '，明天會重新計算；已保存內容仍可查看。'}
+        assert write_attempts(app, owner) == (1, 1)
+        messages = [record.getMessage() for record in caplog.records if record.name == 'app.auth_rate_limit']
+        assert messages == [f'Alpha daily write quota exhausted: {scope}']
+        now[0] += timedelta(minutes=1)
+        assert c.put('/api/profile', json=profile).status_code == 200
+        assert write_attempts(app, owner) == (1, 1)
+        # 在午夜整點寫入的桶仍屬於今天，不能再次歸零。
+        second = c.put('/api/profile', json=profile)
+        assert second.status_code == 409
+        assert second.json()['error']['code'] == code
+
+
+def test_old_write_buckets_reused_in_place(quota_app):
+    from conftest import guest
+    make, now = quota_app
+    app = make(alpha_owner_writes=1, alpha_global_writes=1)
+    with request_client(app) as c:
+        owner = guest(c)['owner_id']
+        profile = {'name': 'Synthetic', 'bio': '合成', 'timezone': 'UTC'}
+        assert c.put('/api/profile', json=profile).status_code == 200
+        source_key = hmac.new(app.state.settings.auth_rate_secret.encode(),
+                              b'alpha_owner_writes\0v2:global-write', hashlib.sha256).hexdigest()
+        with app.state.service.db.connect(write=True) as db:
+            db.execute("UPDATE auth_rate_buckets SET attempts=20000,window_started_at=? WHERE scope='alpha_writes_total' OR (scope='alpha_owner_writes' AND key_hash<>?)",
+                       ((now[0]-timedelta(days=1)).isoformat(), source_key))
+            before = db.execute("SELECT scope,key_hash FROM auth_rate_buckets ORDER BY scope,key_hash").fetchall()
+        assert c.put('/api/profile', json=profile).status_code == 200
+        assert write_attempts(app, owner) == (1, 1)
+        with app.state.service.db.connect() as db:
+            after = db.execute("SELECT scope,key_hash FROM auth_rate_buckets ORDER BY scope,key_hash").fetchall()
+            assert [(row['scope'], row['key_hash']) for row in after] == [
+                (row['scope'], row['key_hash']) for row in before]
+
+
+def test_draft_replays_and_failed_writes_do_not_consume_daily_quota(quota_app):
+    from conftest import onboard
+    make, _ = quota_app
+    app = make(alpha_owner_writes=4, alpha_global_writes=4)
+    with request_client(app) as c:
+        me, _ = onboard(c)
+        owner = me['owner_id']
+        draft = {'raw_text': '合成經歷', 'occurred_at': '2026-10-27T00:10:00+08:00', 'request_id': 'draft-one'}
+        path = '/api/experiences/drafts'
+        assert c.post(path, json=dict(draft, goal_id='missing')).status_code == 404
+        assert write_attempts(app, owner) == (2, 2)
+        first = c.post(path, json=draft)
+        assert first.status_code == 201
+        retry = c.post(path, json=draft)
+        assert retry.status_code == 201 and retry.json() == first.json()
+        assert write_attempts(app, owner) == (3, 3)
+        last = dict(draft, request_id='draft-two')
+        saved = c.post(path, json=last)
+        assert saved.status_code == 201
+        retry = c.post(path, json=last)
+        assert retry.status_code == 201 and retry.json() == saved.json()
+        assert c.post(path, json=dict(last, raw_text='不同內容')).json()['error']['code'] == 'idempotency_conflict'
+        assert c.post(path, json=dict(last, request_id='draft-three')).json()['error']['code'] == 'alpha_global_daily_limit'
+        assert write_attempts(app, owner) == (4, 4)
+
+
+def test_parallel_goal_creation_and_review_replays_do_not_consume_quota(quota_app):
+    from conftest import goal_payload, guest
+    make, _ = quota_app
+    app = make(alpha_owner_writes=3)
+    with request_client(app) as c:
+        me = guest(c)
+        token = c.cookies.get('lw_session')
+        profile = {'name': 'Synthetic', 'bio': '合成', 'timezone': 'Asia/Taipei'}
+        assert c.put('/api/profile', json=profile).status_code == 200
+
+        def create(_):
+            with request_client(app, headers={'X-CSRF-Token': me['csrf_token']}) as other:
+                other.cookies.set('lw_session', token)
+                return other.post('/api/goals', json=goal_payload())
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            results = list(executor.map(create, range(4)))
+        assert all(result.status_code == 201 for result in results)
+        goal = results[0].json()
+        assert all(result.json() == goal for result in results)
+        assert write_attempts(app, me['owner_id']) == (2, 2)
+
+        path = '/api/goals/' + goal['id'] + '/review'
+        body = {'request_id': 'goal-review', 'expected_revision': goal['revision'],
+                'decision': 'end', 'confirmed': True}
+        first = c.post(path, json=body)
+        assert first.status_code == 200
+        again = c.post(path, json=body)
+        assert again.status_code == 200 and again.json() == first.json()
+        assert write_attempts(app, me['owner_id']) == (3, 3)
+
+
+def test_alpha_write_defaults_and_env_overrides(monkeypatch):
+    monkeypatch.delenv('LIFEWORLD_ALPHA_OWNER_WRITES', raising=False)
+    monkeypatch.delenv('LIFEWORLD_ALPHA_GLOBAL_WRITES', raising=False)
+    for settings in (RuntimeSettings(), RuntimeSettings.from_env()):
+        assert (settings.alpha_owner_writes, settings.alpha_global_writes) == (500, 20000)
+    monkeypatch.setenv('LIFEWORLD_ALPHA_OWNER_WRITES', '21')
+    monkeypatch.setenv('LIFEWORLD_ALPHA_GLOBAL_WRITES', '305')
+    settings = RuntimeSettings.from_env()
+    assert (settings.alpha_owner_writes, settings.alpha_global_writes) == (21, 305)

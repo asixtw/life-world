@@ -133,8 +133,8 @@ class RuntimeSettings:
     auth_trusted_proxies: tuple = ()
     alpha_worlds_total: int = 30
     alpha_worlds_daily: int = 20
-    alpha_owner_writes: int = 100
-    alpha_global_writes: int = 3000
+    alpha_owner_writes: int = 500
+    alpha_global_writes: int = 20000
     alpha_source_writes: int = 200
     alpha_storage_bytes: int = 100_000_000
     alpha_writes_enabled: bool = True
@@ -294,8 +294,8 @@ class RuntimeSettings:
                    auth_trusted_proxies=tuple(x.strip() for x in os.environ.get('LIFEWORLD_AUTH_TRUSTED_PROXIES','').split(',') if x.strip()),
                    alpha_worlds_total=int(os.environ.get('LIFEWORLD_ALPHA_WORLDS_TOTAL','30')),
                    alpha_worlds_daily=int(os.environ.get('LIFEWORLD_ALPHA_WORLDS_DAILY','20')),
-                   alpha_owner_writes=int(os.environ.get('LIFEWORLD_ALPHA_OWNER_WRITES','100')),
-                   alpha_global_writes=int(os.environ.get('LIFEWORLD_ALPHA_GLOBAL_WRITES','3000')),
+                   alpha_owner_writes=int(os.environ.get('LIFEWORLD_ALPHA_OWNER_WRITES','500')),
+                   alpha_global_writes=int(os.environ.get('LIFEWORLD_ALPHA_GLOBAL_WRITES','20000')),
                    alpha_source_writes=int(os.environ.get('LIFEWORLD_ALPHA_SOURCE_WRITES','200')),
                    alpha_storage_bytes=int(os.environ.get('LIFEWORLD_ALPHA_STORAGE_BYTES','100000000')),
                    alpha_writes_enabled=flag('LIFEWORLD_ALPHA_WRITES_ENABLED',True),

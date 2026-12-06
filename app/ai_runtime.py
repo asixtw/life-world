@@ -4,6 +4,7 @@ from datetime import datetime,timedelta
 import hashlib,json,os,re
 from uuid import uuid4
 from pydantic import BaseModel,ConfigDict,Field
+from .auth_rate_limit import receipt_write
 from .errors import DomainError,require
 from .security import require_registered
 
@@ -119,12 +120,13 @@ class AIRuntime:
         require(self.enabled,503,'ai_not_configured','辨識服務尚未開放。')
         request_id=request_id or str(uuid4())
         require(isinstance(request_id,str) and bool(re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}',request_id)),422,'invalid_request_id','辨識請求識別格式錯誤。')
-        with self.service.db.connect(write=True,owner=owner) as c:
+        with receipt_write(self.service.db, owner) as (c, charge):
             if self.service.db.backend=='postgresql':c.execute('SELECT pg_advisory_xact_lock(?)',(143001001,))
             previous=c.execute("SELECT fingerprint FROM requests WHERE owner_id=? AND operation='ai_media_work_v1' AND request_id=?",(owner,request_id)).fetchone()
             if previous:
                 require(previous['fingerprint']==fingerprint,409,'request_conflict','相同辨識請求不可改變素材。')
                 raise DomainError(409,'ai_request_already_reserved','此素材已啟動辨識；請核對原收據，不會重複送出。')
+            charge()
             self._daily_jobs(c,owner,self.service.now())
             work_id=str(uuid4())
             receipt={'created_at':self.service.now().isoformat(),'work_id':work_id}
@@ -134,7 +136,7 @@ class AIRuntime:
 
     def reserve(self,owner,operation,fingerprint,request_id=None,media_work=None):
         now=self.service.now();s=self.settings
-        with self.service.db.connect(write=True,owner=owner) as c:
+        with receipt_write(self.service.db, owner) as (c, charge):
             require_registered(self.service._onboarded(c,owner))
             if self.service.db.backend=='postgresql':c.execute('SELECT pg_advisory_xact_lock(?)',(143001001,))
             if request_id:
@@ -143,6 +145,7 @@ class AIRuntime:
                 if existing:
                     require(existing['fingerprint']==fingerprint,409,'request_conflict','同一請求識別不可改變內容。')
                     raise DomainError(409,'ai_request_already_reserved','此AI請求已預留或執行；請先核對原結果與收據，不會再次呼叫模型。')
+            charge()
             # 同一交易鎖保護跨Owner／跨worker的額度預留；只讀窗內metadata。
             # 不刪歷史收據，失敗與未知費用也占用最壞預留額，24小時後恢復。
             cutoff=(now-timedelta(days=1)).isoformat()

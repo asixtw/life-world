@@ -5,6 +5,7 @@ from uuid import uuid4  # 產生不依賴名稱的唯一識別碼
 import json  # 序列化資料與還原資料庫中的清單
 import unicodedata  # 正規化搜尋與同值標籤的字寬
 
+from .auth_rate_limit import receipt_write
 from .errors import require  # 共用領域錯誤與條件檢查
 from . import relation_sources  # 010 關係來源關聯表的讀寫
 from .persons import is_profile_note, profile_receipts  # 正式人物設定的辨識（以保存回執為準）
@@ -138,12 +139,13 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
         return [dict(r, status=self._goal_status(dict(r), self._owned_user(c, owner)), link_kind='manual' if r['label'] is not None else 'experience') for r in rows]  # 關聯目標使用同一生命週期。
 
     def link_person_goal(self, owner, person_id, data):  # 以可重送的提交建立人物與目標關聯
-        with self.db.connect(write=True, owner=owner) as c:  # 開啟可回滾的寫入交易，相關修改一起提交
+        with receipt_write(self.db, owner) as (c, charge):  # 開啟可回滾的寫入交易，相關修改一起提交
             self._people_user(c, owner); self._owned(c, 'people', person_id, owner)  # 要求完成初始旅程且已建立本機帳號
             self._owned(c, 'goals', data.goal_id, owner)  # 限制查詢資料表並核對資源所屬帳號
             op = 'person:goal:' + person_id  # 準備分隔操作與人物的去重範圍
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump())  # 比較請求指紋，重送時回傳先前結果
             if cached: return cached  # 若為相同提交重送，沿用已保存結果
+            charge()
             c.execute('''INSERT INTO person_goals(person_id,goal_id,owner_id,label) VALUES (?,?,?,?) ON CONFLICT(person_id,goal_id)
                          DO UPDATE SET label=excluded.label''', (person_id, data.goal_id, owner, data.label))  # 新增人物與目標關聯；值以參數傳入
             result = {'person_id':person_id, 'goal_id':data.goal_id, 'label':data.label}  # 準備本次操作的回傳資料
@@ -213,12 +215,13 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
             return dict(self._resource(c, 'interaction_events', owner, event_id))  # 回傳檢查版本後重新分類互動事件的結果
 
     def merge_interactions(self, owner, event_id, data):  # 合併同一次互動，保留經歷與既有積分
-        with self.db.connect(write=True, owner=owner) as c:  # 開啟可回滾的寫入交易，相關修改一起提交
+        with receipt_write(self.db, owner) as (c, charge):  # 開啟可回滾的寫入交易，相關修改一起提交
             self._people_user(c, owner)  # 要求完成初始旅程且已建立本機帳號
             target = self._resource(c, 'interaction_events', owner, event_id)  # 準備互動合併要保留的主要事件
             op = 'interaction:merge:' + event_id  # 準備分隔操作與人物的去重範圍
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump())  # 比較請求指紋，重送時回傳先前結果
             if cached: return cached  # 若為相同提交重送，沿用已保存結果
+            charge()
             self._revision(target, data.expected_revision)  # 檢查樂觀鎖版本，避免覆蓋他人的較新修改
             require(event_id not in data.source_event_ids and len(set(data.source_event_ids)) == len(data.source_event_ids),
                     422, 'invalid_merge', '請選擇不同的來源互動。')  # 驗證限制：請選擇不同的來源互動。
@@ -282,11 +285,12 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
         return dict(self._fact(c, owner, person_id, fact_id))  # 回傳正規化同值資訊、增加來源並保留使用者指定的衝突的結果
 
     def create_fact(self, owner, person_id, data):  # 明確確認來源後新增人物資訊，支援重送去重
-        with self.db.connect(write=True, owner=owner) as c:  # 開啟可回滾的寫入交易，相關修改一起提交
+        with receipt_write(self.db, owner) as (c, charge):  # 開啟可回滾的寫入交易，相關修改一起提交
             self._people_user(c, owner); self._owned(c, 'people', person_id, owner)  # 要求完成初始旅程且已建立本機帳號
             op = 'person:fact:' + person_id  # 準備分隔操作與人物的去重範圍
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump())  # 比較請求指紋，重送時回傳先前結果
             if cached: return cached  # 若為相同提交重送，沿用已保存結果
+            charge()
             result = self._write_fact(c, owner, person_id, data, data.source_experience_ids)  # 準備本次操作的回傳資料
             self._remember(c, owner, op, data.request_id, fingerprint, result)  # 把成功回應與去重提交代碼一起記入交易
             return result  # 回傳明確確認來源後新增人物資訊，支援重送去重的結果
@@ -342,7 +346,7 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
         """
         link = self.relation_source_store == relation_sources.LINK
         new_format = data.relation_types is not None or data.description is not None
-        with self.db.connect(write=True, owner=owner) as c:  # 開啟可回滾的寫入交易，相關修改一起提交
+        with receipt_write(self.db, owner) as (c, charge):  # 開啟可回滾的寫入交易，相關修改一起提交
             self._people_user(c, owner)  # 要求完成初始旅程且已建立本機帳號
             self._owned(c, 'people', person_id, owner); self._owned(c, 'people', data.other_person_id, owner)  # 限制查詢資料表並核對資源所屬帳號
             require(person_id != data.other_person_id, 422, 'invalid_connection', '請選擇另一位人物。')  # 驗證限制：請選擇另一位人物。
@@ -364,6 +368,7 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
             # exclude_none：舊格式請求（沒有新欄位）的指紋與部署前相同，既有重送紀錄仍有效。
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump(exclude_none=True))
             if cached: return cached  # 若為相同提交重送，沿用已保存結果
+            charge()
             a, b = sorted(pair)  # 保存「(a, b)」供後續驗證或回傳使用
             if link:
                 self._people_active(c, owner, pair)
@@ -430,7 +435,7 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
         """
         require(self.relation_source_store == relation_sources.LINK, 409, 'relation_link_table_not_enabled',
                 '關係編輯要等資料庫升級（010）完成後才開放。')
-        with self.db.connect(write=True, owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._people_user(c, owner)
             row = self._connection_row(c, owner, connection_id=connection_id)
             require(row is not None, 404, 'not_found', '找不到這段關係。')
@@ -441,6 +446,7 @@ class PeopleMixin:  # 人物完整頁、事實來源與互動事件的服務擴�
                     payload.pop(key)  # 只帶舊欄位的請求，指紋與部署前相同
             cached, fingerprint = self._cached(c, owner, op, data.request_id, payload)
             if cached: return cached  # 同代碼同內容的重送回原結果（即使 revision 已前進）
+            charge()
             require(row['revision'] == data.expected_revision, 409, 'stale_revision', '這段關係已在其他地方更新，請重新整理後再修改。')
             experience_ids = relation_sources.unique_ids(data.source_experience_ids)
             person_experience_ids = relation_sources.unique_ids(data.source_person_experience_ids)

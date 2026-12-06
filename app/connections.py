@@ -1,6 +1,7 @@
 """逐經歷的故事探索、人物參與與提及來源。"""  # 不從名字或合併事件推定人際關係
 import json  # 保存草稿與人工更正歷史
 from uuid import uuid4  # 為線索與歷史產生固定識別碼
+from .auth_rate_limit import receipt_write
 from .errors import require  # 沿用一致的領域錯誤
 from .security import require_registered  # 正式人物整理仍受帳號門檻保護
 
@@ -115,12 +116,13 @@ class ConnectionsMixin:  # 將故事來源與互動統計邊界集中管理
         c.execute('INSERT INTO story_history(id,owner_id,experience_id,action,before_json,after_json,created_at) VALUES (?,?,?,?,?,?,?)', (str(uuid4()), owner, experience_id, action, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False), self.now().isoformat()))  # 與操作同交易保存，不改積分帳本
 
     def edit_story_people(self, owner, experience_id, data):  # 人工確認舊故事或更正角色
-        with self.db.connect(write=True, owner=owner) as c:  # 全部角色、版本與歷史原子提交
+        with receipt_write(self.db, owner) as (c, charge):  # 全部角色、版本與歷史原子提交
             self._people_user(c, owner)  # 人物寫入須正式帳號
             before = self._story_detail(c, owner, experience_id, True)  # 本人可修正待核對來源
             op = 'story:people:' + experience_id  # 去重範圍限定來源
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump())  # 相同提交不重做更正
             if cached: return cached  # 回原回執
+            charge()
             self._revision(before, data.expected_revision)  # 拒絕舊版本覆寫
             self._write_story(c, owner, experience_id, before['raw_text'], data.story)  # 驗證並保存新名單
             c.execute('UPDATE experience_stories SET revision=revision+1 WHERE experience_id=?', (experience_id,))  # 推進故事版本
@@ -131,7 +133,7 @@ class ConnectionsMixin:  # 將故事來源與互動統計邊界集中管理
             return after  # 不呼叫獎勵或貢獻服務
 
     def match_mention(self, owner, mention_id, data):  # 人工核對原文所指身分
-        with self.db.connect(write=True, owner=owner) as c:  # 版本、配對與歷史一致提交
+        with receipt_write(self.db, owner) as (c, charge):  # 版本、配對與歷史一致提交
             self._people_user(c, owner)  # 限制正式人物操作
             row = c.execute('SELECT * FROM experience_mentions WHERE id=? AND owner_id=?', (mention_id, owner)).fetchone()  # 不洩露別人線索
             require(row is not None, 404, 'not_found', '找不到這處人物提及，請重新載入來源。')  # 舊線索失效須重讀
@@ -140,6 +142,7 @@ class ConnectionsMixin:  # 將故事來源與互動統計邊界集中管理
             op = 'mention:match:' + mention_id  # 分開每個來源位置的去重範圍
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump())  # 先檢查相同請求重送
             if cached: return cached  # 不增加版本或歷史
+            charge()
             self._revision(before, data.expected_revision)  # 同時編輯時不能互相覆寫
             if data.person_id: self._owned(c, 'people', data.person_id, owner)  # 人工候選也需所有權驗證
             c.execute('UPDATE experience_mentions SET status=?,person_id=?,revision=revision+1 WHERE id=?', (data.status, data.person_id, mention_id))  # 不改參與者名單
@@ -150,12 +153,13 @@ class ConnectionsMixin:  # 將故事來源與互動統計邊界集中管理
             return after  # 提及不發積分、不算見面
 
     def story_availability(self, owner, experience_id, data):  # 撤回派生探索來源，原經歷仍可讀
-        with self.db.connect(write=True, owner=owner) as c:  # 展示狀態與歷史同交易
+        with receipt_write(self.db, owner) as (c, charge):  # 展示狀態與歷史同交易
             self._people_user(c, owner)  # 本人正式帳號可管理故事
             before = self._story_row(c, owner, experience_id, True)  # 已撤回資料仍可恢復
             op = 'story:available:' + experience_id  # 限制來源範圍的去重 key
             cached, fingerprint = self._cached(c, owner, op, data.request_id, data.model_dump())  # 重試不反覆修改
             if cached: return cached  # 回原回執
+            charge()
             self._revision(before, data.expected_revision)  # 避免覆寫較新角色／配對
             c.execute('UPDATE experience_stories SET available=?,revision=revision+1 WHERE experience_id=?', (data.available, experience_id))  # 不刪原文與獎勵
             self._story_history(c, owner, experience_id, 'availability', {'available': bool(before['available'])}, {'available': data.available})  # 清楚記錄撤回與恢復

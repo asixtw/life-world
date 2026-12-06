@@ -1,5 +1,11 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-06 Alpha 每日業務寫入額度
+
+- 實作前 5 failed，涵蓋舊桶拒絕、滿額錯誤碼與重送重複扣次。相關 SQLite 回歸 79 passed／0 failed／3 skipped，涵蓋台北午夜、舊桶原地重置、全站優先、失敗回滾、並行重送和既有來源限制。三項跳過均需要獨立 PostgreSQL 18。
+- SQLite 全套首輪 907 passed／1 failed／104 skipped／1 xfailed。唯一失敗為人物表單測試缺少 `LIFEWORLD_NODE`，補設後納入上述相關回歸並通過。
+- 首次設定的 Node 回歸 7 passed／0 failed。PostgreSQL 整合與 Chromium 為 NOT RUN。[發布關卡](../deploy/ALPHA_RELEASE_GATE.md#每日寫入額度驗收)
+
 ## 2026-12-06 目標重複規則審核修正
 
 - Node 規則與編輯器 12 passed／0 failed。首次設定回歸 7 passed／0 failed。

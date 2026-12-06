@@ -13,6 +13,7 @@
 import re
 from datetime import datetime, timezone
 
+from .auth_rate_limit import receipt_write
 from .errors import require
 from .persons import record_summary, uid
 
@@ -122,11 +123,12 @@ class PersonExperiencesMixin:
     def create_person_experience(self, owner, data):
         """新增人物經歷：先在同一筆交易完整驗證（帳號、人物、日期），再寫入；request_id 防重送。"""
         self._persons_enabled()
-        with self.db.connect(write=True, owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._people_user(c, owner)
             cached, fingerprint = self._cached(c, owner, 'person-experiences:create', data.request_id, data.model_dump(exclude={'request_id'}))
             if cached:
                 return cached  # 同代碼同內容的重送回原結果（即使人物之後被封存）
+            charge()
             people = [self._person_row(c, owner, person_id) for person_id in (data.subject_person_id, *data.participant_ids)]
             require(all(person['status'] == 'active' for person in people), 409, 'person_archived', '已封存的人物不能加入經歷；恢復人物後即可選擇。')
             moment = self._occurred_at(data.occurred_precision, data.occurred_on)
@@ -145,13 +147,14 @@ class PersonExperiencesMixin:
     def patch_person_experience(self, owner, experience_id, data):
         """編輯、封存或恢復人物經歷：只更新有送出的欄位；revision 防覆蓋；任何錯誤整筆回滾。"""
         self._persons_enabled()
-        with self.db.connect(write=True, owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._people_user(c, owner)
             row = self._subject_experience_row(c, owner, experience_id)
             operation = 'person-experiences:patch:' + experience_id
             cached, fingerprint = self._cached(c, owner, operation, data.request_id, data.model_dump(exclude={'request_id'}))
             if cached:
                 return cached  # 同代碼同內容的重送回原結果（即使 revision 已前進）
+            charge()
             require(row['revision'] == data.expected_revision, 409, 'stale_revision', '這筆經歷已在其他地方更新，請重新整理後再修改。')
             date_sent = data.occurred_precision is not None or data.occurred_on is not None
             content = {key: getattr(data, key) for key in ('title', 'content', 'occurred_label', 'participant_ids') if getattr(data, key) is not None}

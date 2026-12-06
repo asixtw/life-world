@@ -1,6 +1,7 @@
 """DB共用限流與Alpha配額；識別經HMAC，不讀取或記錄憑證。"""
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 import hashlib
 import hmac
 import ipaddress
@@ -11,6 +12,38 @@ from .media import is_multipart_upload
 from .postgres import execute_batch
 
 log=logging.getLogger(__name__)
+TAIPEI = ZoneInfo('Asia/Taipei')
+DAILY_WRITE_ERRORS = {
+    'alpha_writes_total': ('alpha_global_daily_limit', '今天全站的寫入次數已用完'),
+    'alpha_owner_writes': ('alpha_owner_daily_limit', '你今天的寫入次數已用完'),
+}
+
+
+def _window_cutoff(now, scope, seconds, capacity):
+    # 來源桶共用 scope，但有獨立 key，且維持滾動秒數視窗。
+    if capacity and scope in DAILY_WRITE_ERRORS:
+        midnight = now.astimezone(TAIPEI).replace(hour=0, minute=0, second=0, microsecond=0)
+        return midnight.astimezone(timezone.utc), '<'
+    return (now - timedelta(seconds=seconds) if seconds is not None else None), '<='
+
+
+def _capacity_error(scope):
+    if scope in DAILY_WRITE_ERRORS:
+        code, message = DAILY_WRITE_ERRORS[scope]
+        log.warning('Alpha daily write quota exhausted: %s', scope)
+        return DomainError(409, code, message + '，明天會重新計算；已保存內容仍可查看。')
+    return DomainError(409, 'alpha_capacity_reached', '本輪 Alpha 測試額度已滿；已保存內容仍可查看，請留意後續開放。')
+
+
+@contextmanager
+def receipt_write(db, owner):
+    """共用寫交易。呼叫端核對收據後，僅在新寫入前呼叫 charge。"""
+    if isinstance(db, AlphaDatabase):
+        with db.receipt_write(owner) as transaction:
+            yield transaction
+    else:
+        with db.connect(write=True, owner=owner) as c:
+            yield c, lambda: None
 
 
 def protection_unavailable():
@@ -73,13 +106,14 @@ class AuthRateLimiter:
         now=self.clock().astimezone(timezone.utc)
         key=hmac.new(self.settings.auth_rate_secret.encode(),(scope+'\0'+identifier).encode(),hashlib.sha256).hexdigest()
         c.execute('INSERT INTO auth_rate_buckets(scope,key_hash,window_started_at,attempts) VALUES (?,?,?,0) ON CONFLICT(scope,key_hash) DO NOTHING',(scope,key,now.isoformat()))
-        suffix=' FOR UPDATE' if self.backend=='postgresql' else ''
-        row=c.execute('SELECT window_started_at,attempts FROM auth_rate_buckets WHERE scope=? AND key_hash=?'+suffix,(scope,key)).fetchone()
+        row=c.execute('SELECT window_started_at,attempts FROM auth_rate_buckets WHERE scope=? AND key_hash=?',(scope,key)).fetchone()
         started=datetime.fromisoformat(row['window_started_at'])
         used=row['attempts']
-        if seconds is not None and (now-started).total_seconds()>=seconds:started,used=now,0
+        cutoff, comparison = _window_cutoff(now, scope, seconds, capacity)
+        if cutoff is not None and (started < cutoff or (comparison == '<=' and started == cutoff)):
+            started, used = now, 0
         if used>=limit:
-            if capacity:return DomainError(409,'alpha_capacity_reached','本輪 Alpha 測試額度已滿；已保存內容仍可查看，請留意後續開放。')
+            if capacity:return _capacity_error(scope)
             error=DomainError(429,'rate_limited','操作過於頻繁，請稍後再試。')
             error.headers={'X-RateLimit-Scope':scope,'Retry-After':str(max(1,int(seconds-(now-started).total_seconds()+.999))), 'Cache-Control':'no-store'}
             return error
@@ -100,21 +134,22 @@ class AuthRateLimiter:
         """可在同一趟先讀取容量快照，再依序核發桶額度。"""
         now = self.clock().astimezone(timezone.utc)
         ctes, checks, parameters, keys = [], [], [], []
-        for index, (scope, identifier, limit, seconds, _) in enumerate(rules):
+        for index, (scope, identifier, limit, seconds, capacity) in enumerate(rules):
             key = hmac.new(self.settings.auth_rate_secret.encode(),
                            (scope+'\0'+identifier).encode(), hashlib.sha256).hexdigest()
             keys.append(key)
-            cutoff = (now - timedelta(seconds=seconds)).isoformat() if seconds is not None else None
+            cutoff, comparison = _window_cutoff(now, scope, seconds, capacity)
+            cutoff = cutoff.isoformat() if cutoff is not None else None
             guard = f'WHERE EXISTS (SELECT 1 FROM bucket_{index-1})' if index else ''
             # UPSERT 在同一列鎖上比較期限與計數，首筆競爭及已存在的桶共用一條路徑。
             ctes.append(f"""bucket_{index} AS (
                 INSERT INTO auth_rate_buckets AS b(scope,key_hash,window_started_at,attempts)
                 SELECT ?::text, ?::text, ?::timestamptz, 1 {guard}
                 ON CONFLICT (scope,key_hash) DO UPDATE SET
-                    window_started_at=CASE WHEN b.window_started_at<=?::timestamptz
+                    window_started_at=CASE WHEN b.window_started_at{comparison}?::timestamptz
                         THEN excluded.window_started_at ELSE b.window_started_at END,
-                    attempts=CASE WHEN b.window_started_at<=?::timestamptz THEN 1 ELSE b.attempts+1 END
-                WHERE b.window_started_at<=?::timestamptz OR b.attempts<?::integer
+                    attempts=CASE WHEN b.window_started_at{comparison}?::timestamptz THEN 1 ELSE b.attempts+1 END
+                WHERE b.window_started_at{comparison}?::timestamptz OR b.attempts<?::integer
                 RETURNING 1)""")
             checks.append(f'EXISTS (SELECT 1 FROM bucket_{index})')
             parameters.extend((scope, key, now.isoformat(), cutoff, cutoff, cutoff, limit))
@@ -128,7 +163,7 @@ class AuthRateLimiter:
             if row[index]:
                 continue
             if capacity:
-                return previous, DomainError(409,'alpha_capacity_reached','本輪 Alpha 測試額度已滿；已保存內容仍可查看，請留意後續開放。')
+                return previous, _capacity_error(scope)
             # 否決的 UPSERT 已鎖住列。用下一個快照取得競爭後實際生效的視窗。
             started = datetime.fromisoformat(c.execute(
                 'SELECT window_started_at FROM auth_rate_buckets WHERE scope=? AND key_hash=?',
@@ -270,18 +305,31 @@ class AlphaDatabase:
             with self.inner.connect(owner=owner) as c:
                 yield c
             return
-        rules = []
-        if owner and not authentication:
-            self.limiter._check_config()
-            s = self.limiter.settings
-            if not s.alpha_writes_enabled:
-                raise DomainError(503,'alpha_paused','Alpha 暫停寫入，已保存內容仍可查看。')
-            rules = [('alpha_writes_total','all',s.alpha_global_writes,None,True),
-                     ('alpha_owner_writes',owner,s.alpha_owner_writes,None,True)]
+        rules = self._write_rules(owner) if owner and not authentication else []
         with self._write(owner, rules) as (c, error):
             if error:
                 raise error
             yield c
+
+    def _write_rules(self, owner):
+        self.limiter._check_config()
+        settings = self.limiter.settings
+        if not settings.alpha_writes_enabled:
+            raise DomainError(503, 'alpha_paused', 'Alpha 暫停寫入，已保存內容仍可查看。')
+        return [('alpha_writes_total', 'all', settings.alpha_global_writes, None, True),
+                ('alpha_owner_writes', owner, settings.alpha_owner_writes, None, True)]
+
+    @contextmanager
+    def receipt_write(self, owner):
+        rules = self._write_rules(owner)
+        # 先取得既有寫鎖，再查收據，避免兩個並行重送同時判定為新寫入。
+        with self._write(owner, []) as (c, _):
+            def charge():
+                error = self.limiter.take_many(c, rules)
+                if error:
+                    raise error
+
+            yield c, charge
 
     def source_write(self, identifier, limit):
         """來源限流獨立提交，無效的請求也消耗來源額度。"""

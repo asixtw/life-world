@@ -1,6 +1,7 @@
 """草稿摘要的明確、可撤回授權；沿用data_consents，不涵蓋背景AI/媒體/真人模擬。"""
 import hashlib,json
 from uuid import uuid4
+from .auth_rate_limit import receipt_write
 from .errors import require
 from .security import require_registered
 
@@ -45,7 +46,7 @@ class DraftAIConsent:
         runtime=self.runtime();runtime.authorize(owner);policy=self._policy()
         require(runtime.enabled,503,'ai_not_configured','AI尚未設定，可繼續手動記錄。')
         require(data.policy_fingerprint==policy['policy_fingerprint'],409,'ai_consent_policy_changed','服務或授權範圍已變更，請重新閱讀。')
-        with self.service.db.connect(write=True,owner=owner) as c:
+        with receipt_write(self.service.db, owner) as (c, charge):
             require_registered(self.service._onboarded(c,owner))
             require(self._permission(c),503,'ai_consent_permission_missing','此環境尚未具備安全撤回授權能力，請使用手動流程。')
             cached,fingerprint=self.service._cached(c,owner,'draft_ai_consent_grant_v1',data.request_id,data.model_dump(mode='json'))
@@ -53,6 +54,7 @@ class DraftAIConsent:
             if cached:
                 require(row is not None and row['id']==cached['consent_id'] and self._matching(row,policy),409,'ai_consent_revoked','原授權已撤回或失效，舊請求不會重新授權。')
                 return cached
+            charge()
             if not self._matching(row,policy):
                 now=self.service.now().isoformat()
                 if row:c.execute('UPDATE data_consents SET revoked_at=? WHERE id=? AND owner_id=?',(now,row['id'],owner))

@@ -12,6 +12,7 @@ import warnings  # 將過大圖片的解壓縮警告改為拒絕
 
 from PIL import Image, UnidentifiedImageError  # 解析並驗證實際圖片內容
 
+from .auth_rate_limit import receipt_write
 from .ai import ManualAssistant  # 使用保留原文的手動整理提供者
 from .errors import DomainError, require  # 共用領域錯誤與條件檢查
 from .schemas import format_decimal  # 載入領域輸入模型或十進位格式工具
@@ -246,7 +247,7 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
 
     def create_draft(self, owner, data):  # 保存尚未確認、不計分的原始經歷草稿
         self._valid_time(data.occurred_at)  # 拒絕尚未發生的真實經歷
-        with self.db.connect(write=True, owner=owner) as c:  # 開啟可回滾的寫入交易，相關修改一起提交
+        with receipt_write(self.db, owner) as (c, charge):  # 開啟可回滾的寫入交易，相關修改一起提交
             statements = [('SELECT * FROM users WHERE id=?', (owner,))]
             if data.request_id:
                 statements.append((self._RECEIPT, (owner, 'create_draft', data.request_id)))
@@ -257,6 +258,7 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
                                                        data.model_dump(mode='json', exclude={'request_id'}))
                 if old is not None:
                     return old
+            charge()
             self._related(c, user, data.goal_id, data.person_id, data.contributions)  # 驗證目標、人物與行動貢獻的權限及相互關聯
             draft_id, now = uid(), self.now().isoformat()  # 保存「(draft_id, now)」供後續驗證或回傳使用
             insert = ("INSERT INTO drafts VALUES (?,?,?,?,?,?,?,'draft',1,?,?)",
@@ -338,7 +340,7 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
         return event_id  # 回傳新增唯一經歷積分帳目的結果
 
     def confirm(self, owner, draft_id, data):  # 以單一交易保存經歷、貢獻、人物更新與一次積分
-        with self.db.connect(write=True, owner=owner) as c:  # 開啟可回滾的寫入交易，相關修改一起提交
+        with receipt_write(self.db, owner) as (c, charge):  # 開啟可回滾的寫入交易，相關修改一起提交
             users, drafts, receipts = execute_batch(c, [
                 ('SELECT * FROM users WHERE id=?', (owner,)),
                 (self._DRAFT_ROWS + ' AND d.id=?', (owner, draft_id)),
@@ -356,6 +358,7 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
             cached, fingerprint = self._check_receipt(receipts.fetchone(), payload)
             if cached:  # 若為相同提交重送，沿用已保存結果
                 return cached  # 回傳先前成功結果，避免重送造成重複寫入
+            charge()
             require(draft['status'] == 'draft', 409, 'already_confirmed', '這份草稿已確認，不能重複計入。')  # 驗證限制：這份草稿已確認，不能重複計入。
             require(draft['revision'] == data.expected_revision, 409, 'revision_conflict', '草稿已有新版，請重新核對。')  # 驗證限制：草稿已有新版，請重新核對。
             data=self._prepare_review_confirm(c,owner,draft,data)
@@ -460,7 +463,7 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
             return dict(self._owned(c, 'evidence', evidence_id, owner))  # 回傳讀取所屬帳號可存取的佐證內容的結果
 
     def complete(self, owner, goal_id, data):  # 檢查佐證與人工確認後收藏目標成果
-        with self.db.connect(write=True, owner=owner) as c:  # 開啟可回滾的寫入交易，相關修改一起提交
+        with receipt_write(self.db, owner) as (c, charge):  # 開啟可回滾的寫入交易，相關修改一起提交
             self._onboarded(c, owner)  # 要求先建立 Bio 與第一個目標蛋
             goal = self._owned(c, 'goals', goal_id, owner)  # 準備目前選定的目標資料
             payload = dict(data.model_dump(mode='json'), goal_id=goal_id)  # 準備將送出或用於指紋比對的完整內容
@@ -468,6 +471,7 @@ class LifeWorld(DraftReviewMixin, PersonDetailsMixin, PersonsMixin, PersonExperi
             cached, fingerprint = self._cached(c, owner, 'goal:complete', data.request_id, payload)  # 比較請求指紋，重送時回傳先前結果
             if cached:  # 若為相同提交重送，沿用已保存結果
                 return cached  # 回傳先前成功結果，避免重送造成重複寫入
+            charge()
             require(goal['status'] == 'active' and not goal['ended_at'], 409, 'already_completed', '這次挑戰已完成或結束。')  # 不恢復歷史目標。
             require(data.expected_revision is not None or goal['deadline'] is None, 422, 'revision_required', '請重新檢視目標並帶入版本後確認成果。')  # 新式目標不可略過版本；舊完成請求仍相容。
             require(data.expected_revision is None or goal['revision'] == data.expected_revision, 409, 'revision_conflict', '目標已有更新，請重新核對成果。')  # 新介面帶入版本，舊重送仍相容。

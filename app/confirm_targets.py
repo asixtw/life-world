@@ -1,4 +1,5 @@
 """最終確認的多人候選解析；必須在呼叫者同一交易內執行，不另開連線。"""
+from .auth_rate_limit import receipt_write
 from .errors import require
 from .security import require_registered
 from .schemas import PersonCreate, PersonUpdateCandidate, StoryInput, StoryParticipant, StoryMention
@@ -64,12 +65,13 @@ class ConfirmTargetsMixin:
 
     def delete_draft(self, owner, draft_id, data):
         """只刪未確認且仍為指定版本的自有草稿；重試先查收據，不碰其他Owner素材。"""
-        with self.db.connect(write=True, owner=owner) as c:
+        with receipt_write(self.db, owner) as (c, charge):
             self._onboarded(c, owner)
             payload = {**data.model_dump(mode='json'), 'draft_id': draft_id}
             cached, fingerprint = self._cached(c, owner, 'delete_draft', data.request_id, payload)
             if cached:
                 return cached
+            charge()
             draft = self._draft(c, owner, draft_id)
             require(draft['status'] == 'draft', 409, 'already_confirmed', '已確認經歷不能當作草稿刪除。')
             self._revision(draft, data.expected_revision)
