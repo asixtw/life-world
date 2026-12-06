@@ -87,3 +87,51 @@
   gap: 2px;
   white-space: nowrap;
 }
+
+.gj-period-count { white-space: nowrap; }
+.gj-calendar h3 { overflow-wrap: anywhere; }
+
+.start-repeat-habit {
+  border-top: 1px solid var(--line);
+  padding-block: 4px;
+}
+.start-repeat-habit > summary {
+  box-sizing: border-box;
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+.start-repeat-rhythm {
+  color: var(--muted);
+  font-size: .875rem;
+  white-space: nowrap;
+}
+.start-repeat-name { margin-inline-end: .5em; }
+.start-repeat-habit[open] { padding-bottom: 20px; }
+.start-repeat-habit .field { margin-top: 12px; }
+.start-repeat-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.start-repeat-actions .primary { flex: 1; }
+
+@media (max-width: 760px) {
+  /* 固定列的高度同時保留在表單底部，並讓捲動定位避開行動列。 */
+  :root:has(.start-repeat-form) {
+    --start-action-space: calc(80px + env(safe-area-inset-bottom));
+    scroll-padding-bottom: var(--start-action-space);
+  }
+  #start-form.start-repeat-form { padding-bottom: var(--start-action-space); }
+  .start-repeat-actions {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 4;
+    margin: 0;
+    padding: 10px max(14px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    border-top: 1px solid var(--line);
+    background: #fffefa;
+  }
+}

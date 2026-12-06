@@ -124,16 +124,44 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     return a.repeatEditor;
   }
 
-  function repeatSummary(rule) {
+  function repeatSummary(rule, compact = false) {
     if (!rule) return '目前依已存日期安排';
     if (rule.kind === 'week') {
-      return rule.weekdays.length ? '每週 ' + rule.weekdays.map(i => repeatNames[i]).join('、') : '每週：請選星期幾';
+      if (compact) {
+        const days = rule.weekdays.join(',');
+        if (days === '0,1,2,3,4,5,6') return '每天';
+        if (days === '0,1,2,3,4') return '平日';
+      }
+      return rule.weekdays.length ? (compact ? '每週' : '每週 ') + rule.weekdays.map(i => repeatNames[i]).join('、') : '每週：請選星期幾';
     }
     if (rule.kind === 'date') {
       return rule.date === 'last' ? '每月最後一天' : `每月 ${rule.date} 號`;
     }
     const position = rule.ordinal === 'last' ? '最後一個' : `第 ${rule.ordinal} 個`;
     return `每月${position} 週${repeatNames[rule.weekday]}`;
+  }
+
+  function repeatRhythm(a) {
+    return `${repeatSummary(a.repeatEditor?.baseRule, true)}・${a.dates.length} 天`;
+  }
+
+  function calendarTitle(title, mode) {
+    if (mode === 'rest') return '休息日重複規則';
+    return title?.trim() ? `${title.trim()}・重複規則` : '重複規則';
+  }
+
+  function escapeCalendarTitle(title) {
+    // 行事曆可獨立載入，標題插入 HTML 文字和屬性前都須跳脫。
+    if (typeof esc === 'function') return esc(title);
+    return title.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function updateCalendarTitle(container, title) {
+    const section = container.querySelector('.gj-calendar:not(.gj-legacy-calendar)');
+    if (!section) return;
+    const label = calendarTitle(title);
+    section.querySelector('h3').textContent = label;
+    section.setAttribute('aria-label', label);
   }
 
   function repeatChoices(rule, attrs) {
@@ -165,7 +193,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     const first = month + '-01', length = RepeatRule.monthLength(first);
     const last = month + '-' + length;
     const attrs = `data-mode="${context}" data-index="${index}"`;
-    const title = mode === 'rest' ? '休息日重複規則' : '重複規則';
+    const title = escapeCalendarTitle(calendarTitle(a.title, mode));
     const selectedDetail = mode === 'rest' ? '休息' : '已安排';
     const unselectedDetail = mode === 'rest' ? '非休息' : '未安排';
     const selectedDates = new Set(a.dates);
@@ -197,7 +225,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       </div>
       ${repeatChoices(rule, attrs)}
       ${confirmation}
-      <p class="gj-schedule-summary" role="status">${repeatSummary(baseRule)} · 整段期間${mode === 'rest' ? '休息' : '安排'} ${count} 天</p>
+      <p class="gj-schedule-summary" role="status">${repeatSummary(baseRule)} · <span class="gj-period-count">整段期間${mode === 'rest' ? '休息' : '安排'} ${count} 天</span></p>
       ${missingDate ? `<p class="gj-month-note">這個月沒有 ${baseRule.date} 號，不會安排；想每月都有，請改選「最後一天」。</p>` : ''}
       <div class="gj-month-title">
         <button type="button" class="text-button" data-gj="previous-period" ${attrs} aria-label="上一個月" ${first<=start?'disabled':''}>←</button>
@@ -286,7 +314,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     }
   }
 
-  function calendarFocus(host, target) {
+  function calendarFocus(host, target, {reveal = false} = {}) {
     const {gj, date, day:choice, index} = target.dataset;
     const selector = `[data-gj="${gj}"][data-index="${index}"]${date ? `[data-date="${date}"]` : ''}${choice ? `[data-day="${choice}"]` : ''}`;
     const pending = host.querySelector(`[data-gj="confirm-calendar"][data-index="${index}"]`);
@@ -294,6 +322,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       (['confirm-calendar', 'cancel-calendar'].includes(gj) ? host.querySelector(`[data-gj="clear"][data-index="${index}"]`) : null);
     const focus = button?.disabled ? button.parentElement.querySelector('b') : button;
     focus?.focus({preventScroll:true});
+    if (reveal) focus?.scrollIntoView({block:'nearest'});
   }
   function form() { // 分步建立目標與三個習慣。
     const existing=state.world?.goals.filter(open)||[]; // 不能從直接網址繞過限制。
@@ -442,7 +471,9 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     edit=null;state.dirty=false;storeGoal(updated);await render({localGoalEdit:true,knownGoal:updated});toast('已保存；真實投入與既有積分都保留。');return true; // 不以結束發獎。
   } // 結束共用提交。
   document.addEventListener('input',event=>{const form=event.target.closest('#goal-form');if(form) capture(form);if(edit&&event.target.id==='review-reflection')edit.reflection=event.target.value;
+    if (form && event.target.id.startsWith('action-title-')) updateCalendarTitle(form, event.target.value);
     if(edit&&event.target.dataset.habitField) {
+      if (event.target.dataset.habitField === 'title') updateCalendarTitle(event.target.closest('details'), event.target.value);
       edit.actions[Number(event.target.dataset.index)][event.target.dataset.habitField]=event.target.value;
       edit.confirmed=false;const check=$('#goal-review-form input[name=confirmed]');if(check)check.checked=false;
       $('#habit-change-summary').innerHTML=changeSummary();
@@ -482,5 +513,5 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     } catch(error){showError(error);} // 不清空使用者設定。
     finally {release();}
   }); // 結束日期與導覽事件。
-  return {form,list,detail,submit,open,labels,today,capture,add,allDays,weeklyEditor,repeatEditorEnabled,calendar,changeCalendar,calendarFocus,completionReview,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
+  return {form,list,detail,submit,open,labels,today,capture,add,allDays,weeklyEditor,repeatEditorEnabled,repeatRhythm,calendar,updateCalendarTitle,changeCalendar,calendarFocus,completionReview,completion:()=>viewed}; // 僅公開 App 整合需要的介面。
 })(); // 不建立另一個路由系統或資料庫。

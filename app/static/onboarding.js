@@ -49,19 +49,21 @@ const OnboardingUI = (() => {
       ).join('')}<button type="button" class="secondary" data-start-custom aria-expanded="${d.custom}" aria-controls="start-custom-fields">自己選日期</button></div>
       <div id="start-custom-fields" ${d.custom?'':'hidden'}><div class="field space-top"><label for="start-date">截止日</label><input id="start-date" type="date" min="${GoalsUI.today()}" max="9999-12-31" value="${esc(d.deadline)}" ${d.custom?'required':'disabled'}></div><button class="primary">下一步</button></div>`;
     } else {
-      fields = `<p>先從小的開始，之後隨時可以改。</p>${d.actions.map((a,i) =>
-        `<div class="start-habit"><div class="field"><label for="start-habit-${i}">習慣 ${i+1}</label><input id="start-habit-${i}" data-start-habit="${i}" maxlength="160" value="${esc(a.title)}"></div>
-        ${showRepeatEditor
-          ? `<div data-start-calendar="${i}">${GoalsUI.calendar(a,i,d.start,d.deadline,'start')}</div>`
-          : `<details><summary>調整天數</summary><div data-start-calendar="${i}"></div></details>`}</div>`
-      ).join('')}<button class="primary space-top">就這樣開始</button>`;
+      fields = `<p>先從小的開始，之後隨時可以改。</p>${d.actions.map((a,i) => {
+        const nameField = `<div class="field"><label for="start-habit-${i}">習慣 ${i+1}</label><input id="start-habit-${i}" data-start-habit="${i}" maxlength="160" value="${esc(a.title)}"></div>`;
+        const panel = `<div data-start-calendar="${i}"></div>`;
+        return showRepeatEditor
+          ? `<details class="start-repeat-habit" name="start-repeat-habits"><summary><span class="start-repeat-name">${esc(a.title.trim() || '習慣 ' + (i+1))}</span><span class="start-repeat-rhythm">${esc(GoalsUI.repeatRhythm(a))}</span></summary>${nameField}${panel}</details>`
+          : `<div class="start-habit">${nameField}<details><summary>調整天數</summary>${panel}</details></div>`;
+      }).join('')}${showRepeatEditor
+        ? `<div class="start-repeat-actions"><button class="primary">就這樣開始</button>${link(routes[1],'上一步','text-button')}</div>`
+        : '<button class="primary space-top">就這樣開始</button>'}`;
     }
-    const habitsTitle = showRepeatEditor ? '設定三個習慣' :
-      d.example === '每週運動 3 次' ? '週一、三、五做這三件事' : '每天做這三件事';
+    const habitsTitle = d.example === '每週運動 3 次' ? '週一、三、五做這三件事' : '每天做這三件事';
     return `<section class="narrow start-flow"><div class="start-progress"><progress max="3" value="${step}" aria-label="首次設定進度"></progress><span>${step}/3</span></div>
       <h1 tabindex="-1">${['你想完成什麼？','預計什麼時候完成？',habitsTitle][step-1]}</h1>
-      <form id="start-form" class="card" data-step="${step}">${fields}</form>
-      ${step>1?link(routes[step-2],'上一步','text-button'):''}</section>`;
+      <form id="start-form" class="card${showRepeatEditor?' start-repeat-form':''}" data-step="${step}">${fields}</form>
+      ${step>1&&!showRepeatEditor?link(routes[step-2],'上一步','text-button'):''}</section>`;
   }
   function setTitle(input, example) {
     const d = current();
@@ -80,13 +82,24 @@ const OnboardingUI = (() => {
   }
 
   document.addEventListener('toggle', event => {
-    const panel = event.target.querySelector?.('[data-start-calendar]');
-    if (panel && event.target.open && !panel.firstChild) showCalendar(panel);
+    const panel = event.target.querySelector?.(':scope > [data-start-calendar]');
+    if (!panel) return;
+    if (event.target.open && !panel.firstChild) showCalendar(panel);
+    // 收合只移除月曆 DOM，規則與日期留在同一份習慣草稿。
+    if (!event.target.open && event.target.matches('.start-repeat-habit')) panel.replaceChildren();
   }, true);
   document.addEventListener('input', event => {
     const input = event.target;
     if (input.id === 'start-title') setTitle(input.value,null);
-    if (input.matches('[data-start-habit]')) current().actions[Number(input.dataset.startHabit)].title = input.value;
+    if (input.matches('[data-start-habit]')) {
+      const index = Number(input.dataset.startHabit);
+      current().actions[index].title = input.value;
+      const habit = input.closest('.start-repeat-habit');
+      if (habit) {
+        habit.querySelector('.start-repeat-name').textContent = input.value.trim() || '習慣 ' + (index+1);
+        GoalsUI.updateCalendarTitle(habit, input.value);
+      }
+    }
   });
   document.addEventListener('click', event => {
     const target = event.target.closest('#start-form button');
@@ -110,9 +123,12 @@ const OnboardingUI = (() => {
       }
       if (target.dataset.mode === 'start') {
         const d = current(), panel = target.closest('[data-start-calendar]');
-        GoalsUI.changeCalendar(target,d.actions[Number(target.dataset.index)],d.start,d.deadline);
+        const habit = d.actions[Number(target.dataset.index)];
+        GoalsUI.changeCalendar(target,habit,d.start,d.deadline);
         showCalendar(panel);
-        GoalsUI.calendarFocus(panel, target);
+        const rhythm = panel.closest('.start-repeat-habit')?.querySelector('.start-repeat-rhythm');
+        if (rhythm) rhythm.textContent = GoalsUI.repeatRhythm(habit);
+        GoalsUI.calendarFocus(panel, target, {reveal:Boolean(rhythm)});
       }
     } catch (error) {showError(error);}
   });
@@ -128,6 +144,8 @@ const OnboardingUI = (() => {
       const inputs = [...form.querySelectorAll('[data-start-habit]')];
       const blank = inputs.find(input => !input.value.trim());
       if (blank) {
+        const habit = blank.closest('.start-repeat-habit');
+        if (habit) habit.open = true;
         blank.focus();
         throw new Error('每個習慣都要有名稱');
       }
@@ -137,13 +155,13 @@ const OnboardingUI = (() => {
         const disclosure = panel.closest('details');
         if (disclosure) {
           disclosure.open = true;
-          disclosure.querySelector('summary').focus();
-        } else {
-          const weeklyButton = panel.querySelector('[data-gj="cycle-week"]');
-          // 等共用提交監聽顯示錯誤並恢復按鈕後，再聚焦仍在畫面上的控制項。
-          setTimeout(() => {
-            if (weeklyButton?.isConnected && !weeklyButton.disabled) weeklyButton.focus();
-          }, 0);
+          if (disclosure.matches('.start-repeat-habit')) {
+            if (!panel.firstChild) showCalendar(panel);
+            // 提交監聽解除停用後，聚焦共用編輯器讓使用者補上安排。
+            setTimeout(() => panel.querySelector('[data-gj="cycle-week"]')?.focus(), 0);
+          } else {
+            disclosure.querySelector('summary').focus();
+          }
         }
         throw new Error(`請為習慣 ${emptySchedule + 1} 至少安排一天。`);
       }

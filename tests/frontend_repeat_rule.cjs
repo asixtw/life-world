@@ -58,13 +58,22 @@ function loadEditor(state, globals = {}) {
     .join('\n') + '\nGoalsUI', {document:{addEventListener() {}}, state, esc:String, ...globals});
 }
 
+test('獨立載入行事曆時仍會跳脫標題文字與無障礙名稱', () => {
+  const { calendar } = loadEditor(undefined, {esc:undefined});
+  const habit = {title:`<b>&"'</b>`, weekdays:[], dates:[]};
+  const html = calendar(habit, 0, '2027-05-01', '2027-05-03');
+  const title = '&lt;b&gt;&amp;&quot;&#39;&lt;/b&gt;・重複規則';
+  assert.ok(html.includes(`aria-label="${title}"`));
+  assert.ok(html.includes(`<h3>${title}</h3>`));
+});
+
 test('編輯器重開時只預覽已存日期，新月規則用原 API 欄位輸出', () => {
   const { calendar, changeCalendar } = loadEditor();
   const habit = {cycle:'month', weekdays:[0], dates:['2027-01-31', '2027-03-31']};
   const start = '2027-01-01', end = '2027-04-30';
   const draw = () => calendar(habit, 0, start, end);
   const click = (gj, attrs = {}) => changeCalendar({dataset:{gj, ...attrs}}, habit, start, end);
-  assert.match(draw(), /目前依已存日期安排 · 整段期間安排 2 天/);
+  assert.match(draw(), /目前依已存日期安排 · <span class="gj-period-count">整段期間安排 2 天/);
   assert.match(draw(), /● 已安排　○ 未安排　\+ 額外加入　✕ 手動排除/);
   assert.match(draw(), /data-date="2027-01-31"[^>]*aria-pressed="true"/);
   assert.doesNotMatch(draw(), /data-gj="weekday"[^>]*aria-pressed="true"/);
@@ -101,7 +110,7 @@ test('延長顯示原日期且只修改今天起的安排，休息日沿用相�
   assert.match(original, /data-gj="weekday"[^>]*data-day="0" aria-pressed="true"/);
   const draw = () => calendar(habit, 0, '2027-05-01', end, 'review', 'rest');
   assert.match(draw(), /休息日重複規則/);
-  assert.match(draw(), /目前依已存日期安排 · 整段期間休息 2 天/);
+  assert.match(draw(), /目前依已存日期安排 · <span class="gj-period-count">整段期間休息 2 天/);
   assert.doesNotMatch(draw(), /data-gj="cycle-(week|month)"[^>]*aria-pressed="true"/);
   assert.match(draw(), /● 休息　○ 非休息　\+ 額外加入　✕ 手動排除/);
   assert.match(draw(), /data-date="2027-05-03"[^>]*aria-description="休息"[^>]*><span>3<\/span><small aria-hidden="true">●<\/small>/);
@@ -119,7 +128,7 @@ test('無法還原的日期，週快捷與星期需確認且確認後清除原�
   const click = (gj, attrs = {}) => changeCalendar({dataset:{gj, ...attrs}}, habit, start, end);
   assert.doesNotMatch(draw(), /data-gj="cycle-week"[^>]*aria-pressed="true"/);
   click('cycle-month');
-  assert.match(draw(), /目前依已存日期安排 · 整段期間安排 1 天/);
+  assert.match(draw(), /目前依已存日期安排 · <span class="gj-period-count">整段期間安排 1 天/);
   click('cycle-week');
   click('weekdays');
   assert.match(draw(), /會重算今天起的安排，原例外不保留/);
@@ -174,7 +183,7 @@ test('同次編輯切回已套用過的完整週規則，恢復該週快選', ()
   click('fixed-date', {day:'3'});
   assert.deepEqual(Array.from(habit.dates), ['2027-05-03']);
   click('cycle-week');
-  assert.match(calendar(habit, 0, start, end), /每週 一、二、三、四、五、六、日 · 整段期間安排 10 天/);
+  assert.match(calendar(habit, 0, start, end), /每週 一、二、三、四、五、六、日 · <span class="gj-period-count">整段期間安排 10 天/);
 });
 
 for (const [entry, reflection, monthlyDate] of [
@@ -244,12 +253,25 @@ for (const [entry, reflection, monthlyDate] of [
   });
 }
 
+test('共用編輯器以習慣名稱識別安排，整段期間文案置於同一個 span', () => {
+  const {calendar} = loadEditor();
+  const habit = {title:'背 20 個單字', dates:['2027-05-03'], cycle:'week', weekdays:[0]};
+  const draw = (mode, action = habit) => calendar(action, 0, '2027-05-03', '2027-05-03', 'start', mode);
+  assert.match(draw('schedule'), /<h3>背 20 個單字・重複規則<\/h3>/);
+  assert.match(draw('schedule'), /<span class="gj-period-count">整段期間安排 1 天<\/span>/);
+  assert.match(draw('rest'), /<h3>休息日重複規則<\/h3>/);
+  assert.match(draw('rest'), /<span class="gj-period-count">整段期間休息 1 天<\/span>/);
+  assert.match(draw('schedule', {...habit, title:' '}), /<h3>重複規則<\/h3>/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../app/static/goals.css'), 'utf8'),
+    /\.gj-period-count\s*\{[^}]*white-space:\s*nowrap/);
+});
+
 for (const enabled of [true, false]) {
   test(`首次設定與六步精靈共用旗標控制的排程（${enabled ? '開啟' : '關閉或非白名單'}）`, async () => {
     const start = '2027-05-01', deadline = '2027-07-30';
     const listeners = {};
     const fields = {'#start-title':{}, '#start-form button.primary':{}};
-    const panel = {dataset:{startCalendar:'0'}, querySelector:() => null};
+    const panel = {dataset:{startCalendar:'0'}, querySelector:() => null, closest:() => null};
     const form = {id:'goal-form'};
     const d = {step:2, title:'合成目標', outcome:'合成成果', deadline, actions:[0,1,2].map(i => ({
       title:`習慣 ${i + 1}`, unit:'次', per_occurrence:'1', cycle:'week', weekdays:[], dates:[],
@@ -300,12 +322,17 @@ for (const enabled of [true, false]) {
       }
       return;
     }
-    for (const html of [first, wizard]) {
-      assert.match(html, /<h3>重複規則<\/h3>/);
-      assert.match(html, />每週<\/button>/);
-      assert.match(html, />每月<\/button>/);
-      assert.doesNotMatch(html, /調整天數|按月檢視|按週檢視/);
-    }
+    assert.match(first, /每天做這三件事/);
+    assert.equal([...first.matchAll(/每天・91 天/g)].length, 3);
+    assert.doesNotMatch(first, /class="gj-calendar"|<details[^>]* open/);
+    assert.match(wizard, /<h3>習慣 1・重複規則<\/h3>/);
+    assert.match(wizard, />每週<\/button>/);
+    assert.match(wizard, />每月<\/button>/);
+    assert.doesNotMatch(first + wizard, /調整天數|按月檢視|按週檢視/);
+    const defaultInputs = ['背 20 個單字', '聽力 1 回', '做 10 題閱讀'].map(value => ({value}));
+    await ui.start.submit({id:'start-form', dataset:{step:'3'}, querySelectorAll:() => defaultInputs});
+    assert.deepEqual(sent.map(action => action.dates), Array(3).fill(Array.from(ui.wizard.allDays(start, deadline))));
+    sent = undefined;
 
     for (const gj of ['clear', 'confirm-calendar']) {
       await startClick({gj, mode:'start', index:'0'});
@@ -317,7 +344,7 @@ for (const enabled of [true, false]) {
       querySelectorAll:() => d.actions.map(({title}) => ({value:title})),
       querySelector(selector) {
         assert.equal(selector, '[data-start-calendar="0"]');
-        return {closest:() => null, querySelector(control) {
+        return {firstChild:true, closest:() => ({matches:() => true}), querySelector(control) {
           assert.equal(control, '[data-gj="cycle-week"]');
           return week;
         }};

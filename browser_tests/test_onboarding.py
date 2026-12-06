@@ -29,8 +29,9 @@ def test_deadline_presets_with_old_goals_asset_cached(page):
     page.route(BASE + '/static/goals.js', cached_goals)
     page.route(BASE + '/static/goals.js?v=20261203', cached_goals)
     with (
-        page.expect_request(re.compile(r'/static/goals\.js\?v=20261206d$')),
-        page.expect_request(re.compile(r'/static/onboarding\.js\?v=20261206e$')),
+        page.expect_request(re.compile(r'/static/goals\.css\?v=20261206f$')),
+        page.expect_request(re.compile(r'/static/goals\.js\?v=20261206f$')),
+        page.expect_request(re.compile(r'/static/onboarding\.js\?v=20261206f$')),
     ):
         page.goto(BASE)
     dismiss_intro(page)
@@ -104,14 +105,15 @@ def test_first_goal_birth_and_four_tabs(page, width, reduced):
         page.get_by_role('button', name='自己選日期').click()
         page.get_by_label('截止日').fill(deadline)
         page.get_by_role('button', name='下一步').click()
-    habits_title = '設定三個習慣' if me['repeat_rule_editor'] else '每天做這三件事'
-    expect(page.get_by_role('heading', name=habits_title)).to_be_visible()
+    expect(page.get_by_role('heading', name='每天做這三件事', exact=True)).to_be_visible()
     for i, title in enumerate(['背 20 個單字', '聽力 1 回', '做 10 題閱讀']):
         expect(page.get_by_label(f'習慣 {i+1}', exact=True)).to_have_value(title)
 
     assert (me['name'], me['bio'], me['timezone']) == (
         '你', '', page.evaluate('Intl.DateTimeFormat().resolvedOptions().timeZone'))
     first = page.get_by_label('習慣 1', exact=True)
+    if me['repeat_rule_editor']:
+        page.locator('.start-repeat-habit > summary').first.click()
     first.fill(' ')
     page.get_by_role('button', name='就這樣開始').click()
     expect(page.locator('#notice')).to_contain_text('每個習慣都要有名稱')
@@ -220,8 +222,16 @@ def test_weekly_example_schedules_only_monday_wednesday_friday(page):
     page.emulate_media(reduced_motion='reduce')
     page.goto(BASE)
     dismiss_intro(page)
-    for label in ('開始我的目標', '每週運動 3 次', '下一步', '30 天', '就這樣開始'):
+    for label in ('開始我的目標', '每週運動 3 次', '下一步', '30 天'):
         page.get_by_role('button', name=label, exact=True).click()
+    expect(page.get_by_role('heading', name='週一、三、五做這三件事', exact=True)).to_be_visible()
+    if page.request.get(BASE + '/api/auth/me').json()['repeat_rule_editor']:
+        summaries = page.locator('.start-repeat-habit > summary')
+        expect(summaries).to_have_count(3)
+        for summary in summaries.all():
+            expect(summary).to_contain_text('每週一、三、五・')
+        expect(page.locator('.gj-calendar')).to_have_count(0)
+    page.get_by_role('button', name='就這樣開始', exact=True).click()
     expect(page).to_have_url(re.compile(r'#birth$'))
     goal = page.request.get(BASE+'/api/state').json()['goals'][0]
     start = date.fromisoformat(goal['start_date'])

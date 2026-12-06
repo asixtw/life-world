@@ -1,5 +1,11 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-06 LWP-26 首次設定版面修正
+
+- 旗標開啟時，第三步以三列收合摘要呈現習慣與排程，保留預設節奏標題。單一展開面板重用 `GoalsUI.calendar()`／`changeCalendar()`，手機版固定主按鈕與上一步。390×844 預設收合頁高 935px（修正前 3370px），「就這樣開始」固定在首屏。
+- `node tests/frontend_repeat_rule.cjs` 實作前曾紅燈（缺節奏標題、缺習慣名稱）。補上獨立載入時的標題跳脫後，該檔 20 passed。Node 前端全套 133 passed／0 failed／0 skipped。
+- SQLite 全套 920 passed／104 skipped／1 xfailed。Chromium core 初跑 100 passed／4 failed／1 skipped（`mount_editor` 缺全域 `esc`）；`GoalsUI.calendar()` 補標題跳脫備援後，相關 15 案全過，全套重跑 104 passed／1 skipped。
+
 ## 2026-12-06 LWP-26 排程入口一致
 
 - `candidate/1206c` 的 Node 兩次回歸紅燈分別重現首次設定只顯示收合區，以及舊曆改動後誤用過期規則。實作後全套 131 passed／0 failed／0 skipped，涵蓋每週、兩種每月規則、手動例外與重開直接保存。
