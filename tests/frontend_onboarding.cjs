@@ -20,17 +20,15 @@ test('六個範例各自帶入規格的三個習慣', () => {
   };
   assert.deepEqual(examples, Object.keys(expected));
   for (const title of examples) {
-    const habits = habitTitles(title, title);
+    const habits = habitTitles(title);
     assert.deepEqual(habits, expected[title]);
     habits[0] = '自己的安排';
-    assert.deepEqual(habitTitles(title, title), expected[title]);
+    assert.deepEqual(habitTitles(title), expected[title]);
   }
 });
 
-test('自填文字按自填範本產生習慣', () => {
-  assert.deepEqual(habitTitles('日檢 N2', null), [
-    '花 10 分鐘做 日檢 N2', '記下今天的進度', '為明天準備一件事',
-  ]);
+test('未選快捷晶片時，三個習慣留空', () => {
+  assert.deepEqual(habitTitles(null), ['', '', '']);
 });
 
 test('期限按日曆日跨年、閏日與夏令時間，排程包含起訖日', () => {
