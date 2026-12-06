@@ -65,6 +65,7 @@ test('編輯器重開時只預覽已存日期，新月規則用原 API 欄位輸
   const draw = () => calendar(habit, 0, start, end);
   const click = (gj, attrs = {}) => changeCalendar({dataset:{gj, ...attrs}}, habit, start, end);
   assert.match(draw(), /目前依已存日期安排 · 安排 2 天/);
+  assert.match(draw(), /● 已安排　\+ 額外加入　✕ 手動排除/);
   assert.match(draw(), /data-date="2027-01-31"[^>]*aria-pressed="true"/);
   assert.doesNotMatch(draw(), /data-gj="weekday"[^>]*aria-pressed="true"/);
   click('cycle-month');
@@ -72,7 +73,7 @@ test('編輯器重開時只預覽已存日期，新月規則用原 API 欄位輸
   click('next-period');
   assert.match(draw(), /這個月沒有 31 號，不會安排/);
   click('toggle-day', {date:'2027-02-28'});
-  assert.match(draw(), /data-date="2027-02-28"[^>]*額外加入[^>]*aria-pressed="true"/);
+  assert.match(draw(), /data-date="2027-02-28"[^>]*額外加入[^>]*aria-pressed="true"[^>]*><span>28<\/span><small aria-hidden="true">\+<\/small>/);
   assert.deepEqual(Array.from(habit.dates), ['2027-01-31', '2027-02-28', '2027-03-31']);
   assert.deepEqual(Array.from(habit.weekdays), []);
   assert.equal(habit.cycle, 'month');
@@ -92,8 +93,10 @@ test('延長顯示原日期且只修改今天起的安排，休息日沿用相�
   assert.match(original, /每週 一/);
   const draw = () => calendar(habit, 0, '2027-05-01', end, 'review', 'rest');
   assert.match(draw(), /休息日重複規則/);
-  assert.match(draw(), /data-date="2027-05-10"[^>]*aria-pressed="false"/);
+  assert.match(draw(), /● 休息　\+ 額外加入　✕ 手動排除/);
+  assert.match(draw(), /data-date="2027-05-03"[^>]*aria-description="休息"[^>]*><span>3<\/span><small aria-hidden="true">●<\/small>/);
+  assert.match(draw(), /data-date="2027-05-10"[^>]*aria-description="非休息"[^>]*aria-pressed="false"[^>]*><span>10<\/span><small aria-hidden="true">○<\/small>/);
   changeCalendar({dataset:{gj:'toggle-day', date:'2027-05-03'}}, habit, '2027-05-01', end, true);
   assert.deepEqual(Array.from(habit.dates), ['2027-04-26']);
-  assert.match(draw(), /手動排除/);
+  assert.match(draw(), /data-date="2027-05-03"[^>]*aria-description="手動排除，再點一次還原"[^>]*><span>3<\/span><small aria-hidden="true">✕<\/small>/);
 });

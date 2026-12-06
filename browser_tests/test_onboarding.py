@@ -28,7 +28,7 @@ def test_deadline_presets_with_old_goals_asset_cached(page):
 
     page.route(BASE + '/static/goals.js', cached_goals)
     page.route(BASE + '/static/goals.js?v=20261203', cached_goals)
-    with page.expect_request(re.compile(r'/static/goals\.js\?v=20261206$')):
+    with page.expect_request(re.compile(r'/static/goals\.js\?v=20261206b$')):
         page.goto(BASE)
     dismiss_intro(page)
     for label in ('開始我的目標', '多益 800', '下一步'):

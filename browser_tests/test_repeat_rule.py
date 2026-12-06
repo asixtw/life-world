@@ -17,10 +17,10 @@ def mount_editor(page, mode, start, end):
     page.route(fixture, lambda route: route.fulfill(content_type='text/html', body='''
       <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
       <link rel="stylesheet" href="/static/styles.css">
-      <link rel="stylesheet" href="/static/goals.css?v=20261206">
+      <link rel="stylesheet" href="/static/goals.css?v=20261206b">
       <script src="/static/schedule-model.js" defer></script>
       <script src="/static/repeat-rule.js?v=20261206" defer></script>
-      <script src="/static/goals.js?v=20261206" defer></script>
+      <script src="/static/goals.js?v=20261206b" defer></script>
       </head><body><main class="card"><div id="fixture"></div></main></body></html>
     '''))
     page.goto(fixture)
@@ -68,16 +68,21 @@ def test_repeat_editor_months_and_manual_overrides(page):
         expect(button('星期' + day)).to_have_css('background-color', 'rgb(32, 75, 64)')
         expect(button('星期' + day)).to_have_css('color', 'rgb(255, 255, 255)')
     expect(summary).to_contain_text('每週 一、三、五')
+    expect(editor.locator('.gj-legend')).to_contain_text('● 已安排　+ 額外加入　✕ 手動排除')
+    expect(button('2027-01-01').locator('small')).to_have_text('●')
+    expect(button('2027-01-02').locator('small')).to_have_text('○')
     capture(page, 'weekly-mon-wed-fri')
     button('2027-01-01').click()
     expect(button('2027-01-01')).to_have_attribute('aria-description', '手動排除，再點一次還原')
     expect(button('2027-01-01')).to_have_attribute('aria-pressed', 'false')
+    expect(button('2027-01-01').locator('small')).to_have_text('✕')
     capture(page, 'manual-exclusion')
     button('2027-01-01').click()
     expect(button('2027-01-01')).to_have_attribute('aria-pressed', 'true')
     button('2027-01-02').click()
     expect(button('2027-01-02')).to_have_attribute('aria-description', '額外加入，再點一次還原')
     expect(button('2027-01-02')).to_have_attribute('aria-pressed', 'true')
+    expect(button('2027-01-02').locator('small')).to_have_text('+')
     button('2027-01-02').click()
     expect(button('2027-01-02')).to_have_attribute('aria-pressed', 'false')
 
@@ -117,6 +122,9 @@ def test_repeat_editor_reuses_same_controls_for_rest_days(page):
     editor.get_by_role('button', name='星期日').click()
     expect(editor.get_by_role('status')).to_have_text('每月最後一個 週日 · 休息 1 天')
     expect(editor.get_by_role('button', name='2027-05-30')).to_have_attribute('aria-pressed', 'true')
+    expect(editor.locator('.gj-legend')).to_contain_text('● 休息　+ 額外加入　✕ 手動排除')
+    expect(editor.get_by_role('button', name='2027-05-30')).to_have_attribute('aria-description', '休息')
+    expect(editor.get_by_role('button', name='2027-05-31')).to_have_attribute('aria-description', '非休息')
     capture(page, 'rest-same-editor')
 
 

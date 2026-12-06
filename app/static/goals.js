@@ -92,15 +92,17 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     const last = month + '-' + length;
     const attrs = `data-mode="${context}" data-index="${index}"`;
     const title = mode === 'rest' ? '休息日重複規則' : '重複規則';
+    const selectedDetail = mode === 'rest' ? '休息' : '已安排';
+    const unselectedDetail = mode === 'rest' ? '非休息' : '未安排';
     const selectedDates = new Set(a.dates);
     const cells = HabitScheduleModel.cells(month).map(value => {
       if (!value) return '<span aria-hidden="true"></span>';
       const available = value >= start && value <= end;
       const selected = selectedDates.has(value);
       const override = available ? overrides[value] : undefined;
-      const marker = override === true ? '+' : override === false ? '−' : selected ? '●' : '－';
+      const marker = override === true ? '+' : override === false ? '✕' : selected ? '●' : '○';
       const detail = !available ? '目標期間外' : override === true ? '額外加入，再點一次還原' :
-        override === false ? '手動排除，再點一次還原' : selected ? '已安排' : '未安排';
+        override === false ? '手動排除，再點一次還原' : selected ? selectedDetail : unselectedDetail;
       return `<button type="button" class="gj-day ${selected?'selected':''} ${override === false?'gj-excluded':''} ${override === true?'gj-added':''}" data-gj="toggle-day" ${attrs} data-date="${value}" aria-label="${value}" aria-description="${detail}" aria-pressed="${selected}" ${available?'':'disabled'}><span>${Number(value.slice(-2))}</span><small aria-hidden="true">${marker}</small></button>`;
     }).join('');
     const monthly = rule.kind !== 'week';
@@ -122,7 +124,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       </div>
       <div class="gj-date-grid" aria-hidden="true">${repeatNames.map(name => `<span>${name}</span>`).join('')}</div>
       <div class="gj-date-grid">${cells}</div>
-      <p class="small gj-legend">● 已安排　+ 額外加入　− 手動排除<br>點日期加入或排除，再點一次還原。${mode === 'rest' ? '' : '安排不代表已完成。'}</p>
+      <p class="small gj-legend">● ${selectedDetail}　+ 額外加入　✕ 手動排除<br>點日期加入或排除，再點一次還原。${mode === 'rest' ? '' : '安排不代表已完成。'}</p>
       <button type="button" class="text-button" data-gj="clear" ${attrs}>${mode === 'rest' ? '清除休息日' : '清除安排'}</button>
     </section>`;
   }
