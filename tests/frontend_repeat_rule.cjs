@@ -173,6 +173,20 @@ test('旗標關閉或欄位缺少時沿用舊編輯器，切換檢視保留日�
   }
 });
 
+test('每天和平日共用摘要與快捷選取狀態', () => {
+  const {calendar, changeCalendar, weeklyEditor, repeatRhythm} = loadEditor();
+  const start = '2027-05-01', end = '2027-05-10';
+  const habit = {cycle:'week', weekdays:[], dates:[], repeatEditor:weeklyEditor([])};
+  for (const [action, other, label] of [['daily', 'weekdays', '每天'], ['weekdays', 'daily', '平日']]) {
+    changeCalendar({dataset:{gj:action}}, habit, start, end);
+    const markup = calendar(habit, 0, start, end);
+    assert.match(markup, new RegExp(`data-gj="${action}"[^>]*aria-pressed="true">${label}`));
+    assert.match(markup, new RegExp(`data-gj="${other}"[^>]*aria-pressed="false"`));
+    assert.match(markup, new RegExp(`role="status">${label} ·`));
+    assert.equal(repeatRhythm(habit), `${label}・${habit.dates.length} 天`);
+  }
+});
+
 test('同次編輯切回已套用過的完整週規則，恢復該週快選', () => {
   const {calendar, changeCalendar, weeklyEditor} = loadEditor();
   const start = '2027-05-01', end = '2027-05-10';
@@ -183,7 +197,7 @@ test('同次編輯切回已套用過的完整週規則，恢復該週快選', ()
   click('fixed-date', {day:'3'});
   assert.deepEqual(Array.from(habit.dates), ['2027-05-03']);
   click('cycle-week');
-  assert.match(calendar(habit, 0, start, end), /每週 一、二、三、四、五、六、日 · <span class="gj-period-count">整段期間安排 10 天/);
+  assert.match(calendar(habit, 0, start, end), /每天 · <span class="gj-period-count">整段期間安排 10 天/);
 });
 
 for (const [entry, reflection, monthlyDate] of [
@@ -314,7 +328,7 @@ for (const enabled of [true, false]) {
     if (!enabled) {
       assert.match(first, /調整天數/);
       assert.doesNotMatch(first, /重複規則/);
-      listeners.toggle[0]({target:{open:true, querySelector:() => panel}});
+      listeners.toggle[0]({target:{open:true, matches:() => false, querySelector:() => panel}});
       for (const html of [panel.innerHTML, wizard]) {
         assert.match(html, /按月檢視/);
         assert.match(html, /按週檢視/);

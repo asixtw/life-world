@@ -34,6 +34,15 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     return `預計 ${a.dates?.length||0} 天 · 今天每次 ${a.per_occurrence} ${a.unit}${a.quantity_versions?.length>1?' · 分期標準：'+a.quantity_versions.map(v=>(v.effective_from==='0001-01-01'?'原始標準':v.effective_from+' 起')+' '+v.quantity+' '+a.unit).join('；'):''}`; // 單日調整仍以日期陣列為準。
   } // 結束摘要。
   const repeatNames = ['一','二','三','四','五','六','日'];
+  const weeklyShortcuts = [
+    {action:'weekdays', label:'平日', days:[0,1,2,3,4]},
+    {action:'daily', label:'每天', days:[0,1,2,3,4,5,6]},
+  ];
+
+  function matchesWeeklyShortcut(rule, days) {
+    return rule.kind === 'week' && rule.weekdays.length === days.length &&
+      days.every(day => rule.weekdays.includes(day));
+  }
 
   function repeatEditorEnabled() {
     return typeof state === 'undefined' || !state.me || state.me.repeat_rule_editor === true;
@@ -127,11 +136,8 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
   function repeatSummary(rule, compact = false) {
     if (!rule) return '目前依已存日期安排';
     if (rule.kind === 'week') {
-      if (compact) {
-        const days = rule.weekdays.join(',');
-        if (days === '0,1,2,3,4,5,6') return '每天';
-        if (days === '0,1,2,3,4') return '平日';
-      }
+      const shortcut = weeklyShortcuts.find(({days}) => matchesWeeklyShortcut(rule, days));
+      if (shortcut) return shortcut.label;
       return rule.weekdays.length ? (compact ? '每週' : '每週 ') + rule.weekdays.map(i => repeatNames[i]).join('、') : '每週：請選星期幾';
     }
     if (rule.kind === 'date') {
@@ -172,7 +178,8 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       choice(action, name, selected(i), i, '星期' + name)).join('')}</div>`;
     if (rule.kind === 'week' || rule.kind === 'unset') {
       return weekdays('weekday', i => rule.weekdays.includes(i)) +
-        `<div class="button-row gj-shortcuts"><span class="small">快捷套用</span><button type="button" class="secondary gj-shortcut" data-gj="weekdays" ${attrs}>平日</button><button type="button" class="secondary gj-shortcut" data-gj="daily" ${attrs}>每天</button></div>`;
+        `<div class="button-row gj-shortcuts"><span class="small">快捷套用</span>${weeklyShortcuts.map(({action, label, days}) =>
+          `<button type="button" class="secondary gj-shortcut" data-gj="${action}" ${attrs} aria-pressed="${matchesWeeklyShortcut(rule, days)}">${label}</button>`).join('')}</div>`;
     }
     const kinds = `<div class="button-row gj-repeat-kinds" role="group" aria-label="每月規則">${choice('month-date', '固定日期', rule.kind === 'date', 'date')}${choice('month-ordinal', '第 N 個週幾', rule.kind === 'ordinal', 'ordinal')}</div>`;
     if (rule.kind === 'date') {
@@ -306,8 +313,8 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       case 'ordinal': return {...rule, ordinal:value};
       case 'ordinal-weekday': return {...rule, weekday:value};
       case 'clear': return {kind:'week', weekdays:[]};
-      case 'daily': return {kind:'week', weekdays:[0,1,2,3,4,5,6]};
-      case 'weekdays': return {kind:'week', weekdays:[0,1,2,3,4]};
+      case 'daily':
+      case 'weekdays': return {kind:'week', weekdays:[...weeklyShortcuts.find(preset => preset.action === action).days]};
       case 'weekday': return {kind:'week', weekdays:weekly.includes(value) ?
         weekly.filter(i => i !== value) : [...weekly, value].sort()};
       default: return null;

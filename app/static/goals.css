@@ -1,14 +1,20 @@
 .gj-calendar { margin-top: 20px; } /* 讓數量與日期設定有清楚層次。 */
 .gj-weekdays, .gj-date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; } /* 一週七欄且允許手機縮排。 */
 .gj-weekdays button { padding: 10px 0; min-width: 0; } /* 保留可觸控的星期選項。 */
-/* 選取型按鈕以深綠及勾號呈現，快捷套用另用外框。 */
-.gj-weekdays button[aria-pressed="true"], .gj-ordinals button[aria-pressed="true"] {
+/* 分頁、星期與快捷使用相同的深綠選取樣式。 */
+.gj-repeat-kinds button[aria-pressed="true"],
+.gj-weekdays button[aria-pressed="true"],
+.gj-ordinals button[aria-pressed="true"],
+.gj-shortcuts button[aria-pressed="true"] {
   background: #204B40;
   border-color: #204B40;
   color: #fff;
   white-space: nowrap;
 }
-.gj-weekdays button[aria-pressed="true"]::before, .gj-ordinals button[aria-pressed="true"]::before {
+.gj-repeat-kinds button[aria-pressed="true"]::before,
+.gj-weekdays button[aria-pressed="true"]::before,
+.gj-ordinals button[aria-pressed="true"]::before,
+.gj-shortcuts button[aria-pressed="true"]::before {
   content: "✓" / "";
   margin-inline-end: .15em;
 }
@@ -19,7 +25,7 @@
 .gj-weekdays [data-day="last"] { grid-column: span 3; }
 .gj-repeat-kinds, .gj-ordinals, .gj-shortcuts { margin-bottom: 8px; }
 .gj-shortcuts { align-items: center; margin-top: 8px; }
-.gj-shortcuts .gj-shortcut { background: transparent; border: 1px solid #204B40; color: #204B40; }
+.gj-shortcuts button[aria-pressed="false"] { background: transparent; border: 1px solid #204B40; color: #204B40; }
 .gj-date-grid[aria-hidden] { text-align: center; }
 .gj-legend { margin: 8px 0 0; }
 .gj-month-note { color: #77501b; }
@@ -61,17 +67,6 @@
 .dashboard{grid-template-columns:minmax(0,1fr);min-width:0}
 .dashboard > *{min-width:0}
 .dashboard a.text-button{white-space:normal;max-width:100%;text-align:left;justify-content:flex-start}
-
-.gj-repeat-kinds button[aria-pressed="true"] {
-  background: #204B40;
-  border-color: #204B40;
-  color: #fff;
-}
-
-.gj-repeat-kinds button[aria-pressed="true"]::before {
-  content: "✓" / "";
-  margin-inline-end: .15em;
-}
 
 /* 390px 畫面保留五個順位同列，給「最後一個」多一點寬度。 */
 .gj-ordinals {
@@ -121,7 +116,8 @@
 @media (max-width: 760px) {
   /* 固定列的高度同時保留在表單底部，並讓捲動定位避開行動列。 */
   :root:has(.start-repeat-form) {
-    --start-action-space: calc(80px + env(safe-area-inset-bottom));
+    --start-action-space: calc(112px + env(safe-area-inset-bottom));
+    scroll-padding-top: 12px;
     scroll-padding-bottom: var(--start-action-space);
   }
   #start-form.start-repeat-form { padding-bottom: var(--start-action-space); }

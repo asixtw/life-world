@@ -82,11 +82,22 @@ const OnboardingUI = (() => {
   }
 
   document.addEventListener('toggle', event => {
-    const panel = event.target.querySelector?.(':scope > [data-start-calendar]');
+    const habit = event.target;
+    const panel = habit.querySelector?.(':scope > [data-start-calendar]');
     if (!panel) return;
-    if (event.target.open && !panel.firstChild) showCalendar(panel);
-    // 收合只移除月曆 DOM，規則與日期留在同一份習慣草稿。
-    if (!event.target.open && event.target.matches('.start-repeat-habit')) panel.replaceChildren();
+    if (habit.open && !panel.firstChild) showCalendar(panel);
+    if (!habit.matches('.start-repeat-habit')) return;
+    if (!habit.open) {
+      // 收合只移除月曆 DOM，規則與日期留在同一份習慣草稿。
+      panel.replaceChildren();
+      return;
+    }
+    // 等同組舊列收合與月曆掛載後定位，讓上方快捷列避開底部行動列。
+    requestAnimationFrame(() => {
+      if (!habit.isConnected || !habit.open) return;
+      habit.querySelector('summary').scrollIntoView({block:'start'});
+      panel.querySelector('.gj-shortcuts')?.scrollIntoView({block:'nearest'});
+    });
   }, true);
   document.addEventListener('input', event => {
     const input = event.target;

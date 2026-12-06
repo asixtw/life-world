@@ -1,5 +1,11 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-06 LWP-26 1206e
+
+- 實作前 `node tests/frontend_repeat_rule.cjs` 為 19 passed／2 failed，失敗涉及快捷選取與每日摘要。修正後以 `export LIFEWORLD_NODE=$(which node); for f in tests/frontend_*.cjs; do "$LIFEWORLD_NODE" "$f"; done` 執行 10 檔，134 passed／0 failed／0 skipped。紀錄於 `/workspace/lw-candidate-notes/node-all-frontend-1206e.log`。
+- `browser_tests/test_repeat_rule_whitelist.py::test_registered_whitelist_weekly_exclusion_round_trip` 已通過：`test` 旗標加合成白名單帳號走真實登入與 `#goal-new`，API `dates` 為 2026-10-30、2026-11-02、2026-11-04；重開「調整未來安排」顯示「目前依已存日期安排」，週期分頁未選，日期與 API 一致。截圖 `shots-1206e/whitelist-*.png`。
+- Browser core（含白名單案例）105 passed、1 skipped；SQLite pytest 920 passed、104 skipped、1 xfailed。390×844 白名單走查與手風琴自檢紀錄於 `/workspace/lw-candidate-notes/self-audit-1206e.md`。[重複規則規格](REPEAT_RULE_SPEC.md)
+
 ## 2026-12-06 LWP-26 首次設定版面修正
 
 - 旗標開啟時，第三步以三列收合摘要呈現習慣與排程，保留預設節奏標題。單一展開面板重用 `GoalsUI.calendar()`／`changeCalendar()`，手機版固定主按鈕與上一步。390×844 預設收合頁高 935px（修正前 3370px），「就這樣開始」固定在首屏。

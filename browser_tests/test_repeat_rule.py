@@ -19,10 +19,10 @@ def mount_editor(page, mode, start, end, saved=None):
     page.route(fixture, lambda route: route.fulfill(content_type='text/html', body='''
       <!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
       <link rel="stylesheet" href="/static/styles.css">
-      <link rel="stylesheet" href="/static/goals.css?v=20261206f">
+      <link rel="stylesheet" href="/static/goals.css?v=20261206g">
       <script src="/static/schedule-model.js" defer></script>
       <script src="/static/repeat-rule.js?v=20261206" defer></script>
-      <script src="/static/goals.js?v=20261206f" defer></script>
+      <script src="/static/goals.js?v=20261206g" defer></script>
       </head><body><main class="card"><div id="fixture"></div></main></body></html>
     '''))
     page.goto(fixture)
@@ -62,17 +62,25 @@ def test_repeat_editor_months_and_manual_overrides(page):
     summary = editor.get_by_role('status')
     expect(button('每週')).to_have_attribute('aria-pressed', 'true')
     expect(button('固定日期')).to_have_count(0)
-    expect(button('平日')).not_to_have_attribute('aria-pressed', 'true')
-    assert button('平日').get_attribute('aria-pressed') is None
     for name in ('平日', '每天'):
         expect(button(name)).to_have_class('secondary gj-shortcut')
         expect(button(name)).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
-        assert button(name).get_attribute('aria-pressed') is None
+        expect(button(name)).to_have_attribute('aria-pressed', 'false')
     expect(button('每週')).to_have_css('background-color', 'rgb(32, 75, 64)')
     expect(button('每週')).to_have_css('color', 'rgb(255, 255, 255)')
     assert button('每週').evaluate("el => getComputedStyle(el, '::before').content.includes('✓')")
     capture(page, 'weekly-default')
     capture(page, 'weekday-shortcuts')
+    for name, other in (('每天', '平日'), ('平日', '每天')):
+        button(name).click()
+        expect(summary).to_contain_text(name + ' ·')
+        expect(button(name)).to_have_attribute('aria-pressed', 'true')
+        expect(button(name)).to_have_css('background-color', 'rgb(32, 75, 64)')
+        expect(button(name)).to_have_css('color', 'rgb(255, 255, 255)')
+        assert button(name).evaluate("el => getComputedStyle(el, '::before').content.includes('✓')")
+        expect(button(other)).to_have_attribute('aria-pressed', 'false')
+    button('清除安排').click()
+    button('確定').click()
     for day in ('一', '三', '五'):
         button('星期' + day).click()
         expect(button('星期' + day)).to_have_attribute('aria-pressed', 'true')
@@ -193,6 +201,20 @@ def test_onboarding_daily_summary_and_mobile_actions(page, edit_dates):
         summaries.nth(1).click()
         expect(calendars).to_have_count(1)
         expect(calendars.get_by_role('heading', name='聽力 1 回・重複規則', exact=True)).to_be_visible()
+        # 檢查展開當下的位置，避免 Playwright 點擊快捷時自行捲動而掩蓋遮擋。
+        page.wait_for_function("""() => {
+          const habit = document.querySelector('.start-repeat-habit[open]');
+          const row = habit?.querySelector('.gj-shortcuts');
+          const bar = document.querySelector('.start-repeat-actions');
+          if (!row || !bar || habit.querySelector('summary').getBoundingClientRect().top > 60) return false;
+          const limit = Math.min(innerHeight, bar.getBoundingClientRect().top);
+          return [row, ...row.children].every(el => {
+            const rect = el.getBoundingClientRect();
+            return rect.top >= 0 && rect.bottom <= limit && rect.left >= 0 && rect.right <= innerWidth;
+          });
+        }""")
+        expect(calendars.get_by_role('button', name='每天', exact=True)).to_have_attribute('aria-pressed', 'true')
+        expect(calendars.get_by_role('status')).to_contain_text('每天 ·')
         summaries.nth(1).click()
         expect(calendars).to_have_count(0)
         summaries.nth(0).click()
@@ -357,7 +379,7 @@ def test_reopen_and_save_goal_preserves_monthly_manual_dates(page, entry):
         for i, title in enumerate(('整理', '分享'), start=1):
             page.locator(f'#action-title-{i}').fill(title)
             page.get_by_role('button', name='平日', exact=True).click()
-            expect(page.locator('.gj-schedule-summary')).to_contain_text('每週 一、二、三、四、五')
+            expect(page.locator('.gj-schedule-summary')).to_contain_text('平日 ·')
             page.get_by_role('button', name='下一步').click()
         page.get_by_role('button', name='確認設定，建立目標蛋').click()
     expect(page.locator('[data-birth]')).to_be_visible()
@@ -409,7 +431,7 @@ def test_repeat_flag_off_keeps_onboarding_disclosure_and_legacy_calendar(page):
     for label in ('開始我的目標', '多益 800', '下一步', '30 天'):
         page.get_by_role('button', name=label, exact=True).click()
     expect(page.get_by_role('heading', name='每天做這三件事', exact=True)).to_be_visible()
-    expect(page.locator('.start-repeat-habit')).to_have_count(0)
+    expect(page.locator('.start-repeat-habit, .start-repeat-actions')).to_have_count(0)
     disclosure = page.get_by_text('調整天數', exact=True).first
     expect(disclosure).to_be_visible()
     expect(page.locator('.gj-calendar')).to_have_count(0)
