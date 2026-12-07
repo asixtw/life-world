@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { expand, restore } = require('../app/static/repeat-rule.js');
+const { expand, matches, restore } = require('../app/static/repeat-rule.js');
 
 test('每週一三五，含起訖日期', () => {
   assert.deepEqual(expand({ kind:'week', weekdays:[0, 2, 4] }, '2027-05-03', '2027-05-10'),
@@ -8,22 +8,22 @@ test('每週一三五，含起訖日期', () => {
 });
 
 test('固定 31 號略過小月', () => {
-  assert.deepEqual(expand({ kind:'date', date:31 }, '2027-01-01', '2027-04-30'),
+  assert.deepEqual(expand({ kind:'date', dates:[31] }, '2027-01-01', '2027-04-30'),
     ['2027-01-31', '2027-03-31']);
 });
 
 test('最後一天對應平年、閏年與 30 天月份', () => {
-  const rule = { kind:'date', date:'last' };
+  const rule = { kind:'date', dates:['last'] };
   assert.deepEqual(expand(rule, '2027-01-01', '2027-04-30'),
     ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
   assert.deepEqual(expand(rule, '2028-02-01', '2028-02-29'), ['2028-02-29']);
 });
 
 test('五月第二個週日、沒有第五個週日的月份、最後一個週日', () => {
-  const rule = { kind:'ordinal', ordinal:2, weekday:6 };
+  const rule = { kind:'ordinal', ordinals:[2], weekdays:[6] };
   assert.deepEqual(expand(rule, '2027-05-01', '2027-05-31'), ['2027-05-09']);
-  assert.deepEqual(expand({ ...rule, ordinal:5 }, '2027-04-01', '2027-04-30'), []);
-  assert.deepEqual(expand({ ...rule, ordinal:'last' }, '2027-04-01', '2027-05-31'),
+  assert.deepEqual(expand({ ...rule, ordinals:[5] }, '2027-04-01', '2027-04-30'), []);
+  assert.deepEqual(expand({ ...rule, ordinals:['last'] }, '2027-04-01', '2027-05-31'),
     ['2027-04-25', '2027-05-30']);
 });
 
@@ -86,7 +86,7 @@ test('編輯器重開時只預覽已存日期，新月規則用原 API 欄位輸
   const start = '2027-01-01', end = '2027-04-30';
   const draw = () => calendar(habit, 0, start, end);
   const click = (gj, attrs = {}) => changeCalendar({dataset:{gj, ...attrs}}, habit, start, end);
-  assert.match(draw(), /目前依已存日期安排 · <span class="gj-period-count">整段期間安排 2 天/);
+  assert.match(draw(), /目前依已存日期安排・<span class="gj-period-count">到 4\/30 共 2 次/);
   assert.match(draw(), /● 已安排　○ 未安排　\+ 額外加入　✕ 手動排除/);
   assert.match(draw(), /data-date="2027-01-31"[^>]*aria-pressed="true"/);
   assert.doesNotMatch(draw(), /data-gj="weekday"[^>]*aria-pressed="true"/);
@@ -94,12 +94,12 @@ test('編輯器重開時只預覽已存日期，新月規則用原 API 欄位輸
   assert.doesNotMatch(draw(), /data-gj="month-(date|ordinal)"[^>]*aria-pressed="true"/);
   click('month-ordinal');
   click('ordinal', {day:'2'});
-  assert.match(draw(), /整段期間安排 2 天/);
+  assert.match(draw(), /到 4\/30 共 2 次/);
   click('month-date');
-  assert.match(draw(), /整段期間安排 2 天/);
+  assert.match(draw(), /到 4\/30 共 2 次/);
   click('fixed-date', {day:'31'});
   click('next-period');
-  assert.match(draw(), /這個月沒有 31 號，不會安排/);
+  assert.match(draw(), /這個月沒有 31 號，已略過/);
   click('toggle-day', {date:'2027-02-28'});
   assert.match(draw(), /data-date="2027-02-28"[^>]*額外加入[^>]*aria-pressed="true"[^>]*><span>28<\/span><small aria-hidden="true">\+<\/small>/);
   assert.deepEqual(Array.from(habit.dates), ['2027-01-31', '2027-02-28', '2027-03-31']);
@@ -111,6 +111,98 @@ test('編輯器重開時只預覽已存日期，新月規則用原 API 欄位輸
   click('weekday', {day:'0'});
   assert.equal(habit.cycle, 'week');
   assert.deepEqual(Array.from(habit.weekdays), [0]);
+});
+
+test('每週星期複選與取消，摘要使用安排迄日與次數', () => {
+  const {calendar, changeCalendar, weeklyEditor} = loadEditor();
+  const start = '2027-12-13', end = '2027-12-31';
+  const habit = {cycle:'week', weekdays:[], dates:[], repeatEditor:weeklyEditor([])};
+  const click = day => changeCalendar({dataset:{gj:'weekday', day}}, habit, start, end);
+  for (const day of ['4', '0', '2']) click(day);
+  assert.match(calendar(habit, 0, start, end), /每週 一、三、五・<span class="gj-period-count">到 12\/31 共 9 次/);
+  click('2');
+  assert.deepEqual(Array.from(habit.weekdays), [0, 4]);
+  assert.equal(habit.dates.length, 6);
+});
+
+test('每月固定日複選、取消、小月略過與預覽摘要', () => {
+  const {calendar, changeCalendar, weeklyEditor} = loadEditor();
+  const start = '2027-02-01', end = '2027-02-28';
+  const habit = {cycle:'week', weekdays:[], dates:[], repeatEditor:weeklyEditor([])};
+  const click = (gj, day) => changeCalendar({dataset:{gj, day}}, habit, start, end);
+  const draw = () => calendar(habit, 0, start, end);
+  click('cycle-month');
+  click('fixed-date', '15');
+  click('fixed-date', '1');
+  assert.deepEqual(Array.from(habit.dates), ['2027-02-01', '2027-02-15']);
+  assert.match(draw(), /每月 1、15 號・<span class="gj-period-count">到 2\/28 共 2 次/);
+  assert.match(draw(), /實際安排預覽<\/h4>[\s\S]*gj-month-title/);
+  assert.match(draw(), /data-gj="fixed-date"[^>]*data-day="1" aria-pressed="true"/);
+  click('fixed-date', '1');
+  assert.match(draw(), /data-gj="fixed-date"[^>]*data-day="1" aria-pressed="false"/);
+  click('fixed-date', '31');
+  assert.deepEqual(Array.from(habit.dates), ['2027-02-15']);
+  assert.equal(matches(habit.repeatEditor.baseRule, '2027-02-28'), false);
+  click('fixed-date', '30');
+  assert.match(draw(), /這個月沒有 30、31 號，已略過。/);
+  click('fixed-date', '30');
+  click('fixed-date', '31');
+  click('fixed-date', 'last');
+  assert.deepEqual(Array.from(habit.dates), ['2027-02-15', '2027-02-28']);
+  assert.equal(matches(habit.repeatEditor.baseRule, '2027-02-28'), true);
+  assert.match(draw(), /每月 15 號、最後一天・<span class="gj-period-count">到 2\/28 共 2 次/);
+  click('fixed-date', 'last');
+  assert.deepEqual(Array.from(habit.dates), ['2027-02-15']);
+  click('fixed-date', '15');
+  assert.equal(habit.repeatEditor.rule.kind, 'date');
+  assert.deepEqual(Array.from(habit.repeatEditor.rule.dates), []);
+  assert.deepEqual(Array.from(habit.dates), []);
+});
+
+test('每月順位與星期複選的笛卡兒積及取消', () => {
+  const {calendar, changeCalendar, weeklyEditor} = loadEditor();
+  const start = '2027-12-01', end = '2027-12-31';
+  const habit = {cycle:'week', weekdays:[], dates:[], repeatEditor:weeklyEditor([])};
+  const click = (gj, day) => changeCalendar({dataset:{gj, day}}, habit, start, end);
+  click('cycle-month');
+  click('month-ordinal');
+  click('ordinal', '3');
+  click('ordinal', '1');
+  assert.deepEqual(habit.dates, []);
+  click('ordinal-weekday', '1');
+  assert.deepEqual(Array.from(habit.dates), ['2027-12-07', '2027-12-21']);
+  assert.match(calendar(habit, 0, start, end), /每月第 1、3 個週二・<span class="gj-period-count">到 12\/31 共 2 次/);
+  click('ordinal-weekday', '3');
+  assert.deepEqual(Array.from(habit.dates), ['2027-12-02', '2027-12-07', '2027-12-16', '2027-12-21']);
+  assert.match(calendar(habit, 0, start, end), /每月第 1、3 個週二、週四・/);
+  assert.equal(matches(habit.repeatEditor.baseRule, '2027-12-16'), true);
+  assert.equal(matches(habit.repeatEditor.baseRule, '2027-12-09'), false);
+  click('ordinal', '1');
+  assert.deepEqual(Array.from(habit.dates), ['2027-12-16', '2027-12-21']);
+  click('ordinal-weekday', '3');
+  assert.deepEqual(Array.from(habit.dates), ['2027-12-21']);
+  click('ordinal', 'last');
+  assert.deepEqual(Array.from(habit.dates), ['2027-12-21', '2027-12-28']);
+  click('ordinal', 'last');
+  click('ordinal-weekday', '1');
+  assert.deepEqual(Array.from(habit.dates), ['2027-12-21']);
+  assert.match(calendar(habit, 0, start, end), /data-gj="ordinal-weekday"[^>]*data-day="1" aria-pressed="false"/);
+  assert.deepEqual(Array.from(habit.weekdays), []);
+});
+
+test('舊版月規則草稿轉換選項，保留手動安排', () => {
+  const {calendar, changeCalendar} = loadEditor();
+  const start = '2027-05-01', end = '2027-05-31';
+  const date = '2027-05-10';
+  for (const rule of [{kind:'date', date:15}, {kind:'ordinal', ordinal:2, weekday:6}]) {
+    const habit = {cycle:'month', weekdays:[], dates:[date],
+      repeatEditor:{rule, baseRule:rule, weekly:[], savedDates:null, overrides:{[date]:true}}};
+    const html = calendar(habit, 0, start, end);
+    assert.match(html, rule.kind === 'date' ? /每月 15 號・/ : /每月第 2 個週日・/);
+    assert.deepEqual(habit.dates, [date]);
+    changeCalendar({dataset:{gj:'toggle-day', date}}, habit, start, end);
+    assert.deepEqual(Array.from(habit.dates), [rule.kind === 'date' ? '2027-05-15' : '2027-05-09']);
+  }
 });
 
 test('每週延長補日期，保留過去、原例外與連續延長之間的手動排除', () => {
@@ -172,7 +264,7 @@ test('重開每週編輯器立即顯示例外，還原單日只更新今天起�
   const html = calendar(habit, 0, start, end, 'review');
   assert.equal(habit.repeatEditor.savedDates, null);
   assert.deepEqual({...habit.repeatEditor.overrides}, {'2027-05-11':true, '2027-05-17':false});
-  assert.match(html, /每週 一 · <span class="gj-period-count">整段期間安排 3 天/);
+  assert.match(html, /每週 一・<span class="gj-period-count">到 5\/17 共 3 次/);
   assert.match(html, /data-gj="cycle-week"[^>]*aria-pressed="true"/);
   assert.match(html, /data-gj="weekday"[^>]*data-day="0" aria-pressed="true"/);
   assert.match(html, /data-date="2027-05-10"[^>]*aria-pressed="true"[^>]*>.*>●</);
@@ -193,7 +285,7 @@ for (const [label, weekdays, action] of [
     const habit = {cycle:'week', weekdays, dates:['2027-05-03']};
     const html = calendar(habit, 0, '2027-05-01', '2027-05-10');
     assert.match(html, new RegExp('data-gj="' + action + '"[^>]*aria-pressed="true"'));
-    assert.ok(html.includes(label + ' ·'));
+    assert.ok(html.includes(label + '・'));
   });
 }
 
@@ -205,7 +297,7 @@ test('只有已存日期的舊資料，套用週快捷與星期須確認並清�
   const click = (gj, attrs = {}) => changeCalendar({dataset:{gj, ...attrs}}, habit, start, end);
   assert.doesNotMatch(draw(), /data-gj="cycle-week"[^>]*aria-pressed="true"/);
   click('cycle-month');
-  assert.match(draw(), /目前依已存日期安排 · <span class="gj-period-count">整段期間安排 1 天/);
+  assert.match(draw(), /目前依已存日期安排・<span class="gj-period-count">到 5\/10 共 1 次/);
   click('cycle-week');
   click('weekdays');
   assert.match(draw(), /會重算今天起的安排，原例外不保留/);
@@ -259,7 +351,7 @@ test('每天和平日共用摘要與快捷選取狀態', () => {
     const markup = calendar(habit, 0, start, end);
     assert.match(markup, new RegExp(`data-gj="${action}"[^>]*aria-pressed="true">${label}`));
     assert.match(markup, new RegExp(`data-gj="${other}"[^>]*aria-pressed="false"`));
-    assert.match(markup, new RegExp(`role="status">${label} ·`));
+    assert.match(markup, new RegExp(`role="status">${label}・`));
     assert.equal(repeatRhythm(habit), `${label}・${habit.dates.length} 天`);
   }
 });
@@ -274,7 +366,7 @@ test('同次編輯切回已套用過的完整週規則，恢復該週快選', ()
   click('fixed-date', {day:'3'});
   assert.deepEqual(Array.from(habit.dates), ['2027-05-03']);
   click('cycle-week');
-  assert.match(calendar(habit, 0, start, end), /每天 · <span class="gj-period-count">整段期間安排 10 天/);
+  assert.match(calendar(habit, 0, start, end), /每天・<span class="gj-period-count">到 5\/10 共 10 次/);
 });
 
 for (const [entry, reflection, monthlyDate] of [
@@ -287,8 +379,8 @@ for (const [entry, reflection, monthlyDate] of [
     const start = '2027-01-01', deadline = '2027-04-30';
     const rules = [
       {kind:'week', weekdays:[0]},
-      {kind:'date', date:monthlyDate},
-      {kind:'ordinal', ordinal:2, weekday:6},
+      {kind:'date', dates:[monthlyDate]},
+      {kind:'ordinal', ordinals:[2], weekdays:[6]},
     ];
     const savedDates = rules.map(rule => {
       const excluded = expand(rule, start, deadline).find(day => day >= '2027-02-01');
@@ -300,7 +392,7 @@ for (const [entry, reflection, monthlyDate] of [
       deadline:entry === 'setup' ? null : deadline, today:'2027-02-01', schedule_timezone:'Asia/Taipei',
       actions:rules.map((rule, i) => ({
         id:`habit-${i}`, title:`習慣 ${i + 1}`, unit:'次', per_occurrence:'1',
-        cycle:rule.kind === 'week' ? 'week' : 'month', weekdays:rule.weekdays ?? [],
+        cycle:rule.kind === 'week' ? 'week' : 'month', weekdays:rule.kind === 'week' ? rule.weekdays : [],
         dates:[...savedDates[i]],
       })),
     };
@@ -350,14 +442,14 @@ for (const [entry, reflection, monthlyDate] of [
   });
 }
 
-test('共用編輯器以習慣名稱識別安排，整段期間文案置於同一個 span', () => {
+test('共用編輯器以習慣名稱識別安排，截止日與次數置於同一個 span', () => {
   const {calendar} = loadEditor();
   const habit = {title:'背 20 個單字', dates:['2027-05-03'], cycle:'week', weekdays:[0]};
   const draw = (mode, action = habit) => calendar(action, 0, '2027-05-03', '2027-05-03', 'start', mode);
   assert.match(draw('schedule'), /<h3>背 20 個單字・重複規則<\/h3>/);
-  assert.match(draw('schedule'), /<span class="gj-period-count">整段期間安排 1 天<\/span>/);
+  assert.match(draw('schedule'), /<span class="gj-period-count">到 5\/3 共 1 次<\/span>/);
   assert.match(draw('rest'), /<h3>休息日重複規則<\/h3>/);
-  assert.match(draw('rest'), /<span class="gj-period-count">整段期間休息 1 天<\/span>/);
+  assert.match(draw('rest'), /<span class="gj-period-count">到 5\/3 共 1 次休息<\/span>/);
   assert.match(draw('schedule', {...habit, title:' '}), /<h3>重複規則<\/h3>/);
   assert.match(fs.readFileSync(path.join(__dirname, '../app/static/goals.css'), 'utf8'),
     /\.gj-period-count\s*\{[^}]*white-space:\s*nowrap/);
@@ -455,9 +547,10 @@ for (const enabled of [true, false]) {
 
     const cases = [
       {rule:{kind:'week', weekdays:[0,1,2,3,4]}, actions:[{gj:'weekdays'}], excluded:'2027-05-03'},
-      {rule:{kind:'date', date:15}, actions:[{gj:'cycle-month'}, {gj:'fixed-date', day:'15'}], excluded:'2027-05-15'},
-      {rule:{kind:'ordinal', ordinal:2, weekday:6},
-        actions:[{gj:'cycle-month'}, {gj:'month-ordinal'}, {gj:'ordinal', day:'2'}, {gj:'ordinal-weekday', day:'6'}],
+      {rule:{kind:'date', dates:[15,'last']}, actions:[{gj:'cycle-month'}, {gj:'fixed-date', day:'15'}, {gj:'fixed-date', day:'last'}], excluded:'2027-05-15'},
+      {rule:{kind:'ordinal', ordinals:[2,3], weekdays:[6]},
+        actions:[{gj:'cycle-month'}, {gj:'month-ordinal'}, {gj:'ordinal', day:'2'},
+          {gj:'ordinal', day:'3'}, {gj:'ordinal-weekday', day:'6'}],
         excluded:'2027-05-09'},
     ];
     const expected = cases.map(({rule, excluded}) =>
@@ -503,7 +596,7 @@ test('舊曆變更後切回新編輯器，依已存星期與最新日期還原�
   changeCalendar({dataset:{gj:'toggle-day', date:end}}, habit, start, end);
   state.me.repeat_rule_editor = true;
 
-  assert.match(calendar(habit, 0, start, end), /每週 一 ·/);
+  assert.match(calendar(habit, 0, start, end), /每週 一・/);
   assert.equal(habit.repeatEditor.overrides[end], false);
   assert.deepEqual(Array.from(habit.dates), [start]);
 });

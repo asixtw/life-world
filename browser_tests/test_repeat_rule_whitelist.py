@@ -100,7 +100,7 @@ def choose_weekly_exclusion(editor):
     excluded.click()
     expect(excluded).to_have_attribute('aria-pressed', 'false')
     expect(excluded.locator('small')).to_have_text('✕')
-    expect(editor.get_by_role('status')).to_have_text('每週 一、三、五 · 整段期間安排 3 天')
+    expect(editor.get_by_role('status')).to_have_text('每週 一、三、五・到 11/4 共 3 次')
 
 
 def finish_whitelist_goal(page, base, editor, next_step, shots=None):
@@ -149,7 +149,7 @@ def test_registered_whitelist_restores_weekly_exclusion_on_reopen(whitelist_base
     hatch_and_open_goal(page, base, goal_id)
     page.get_by_role('button', name='調整未來安排', exact=True).click()
     editor = page.get_by_role('region', name='閱讀・重複規則', exact=True)
-    expect(editor.get_by_role('status')).to_have_text('每週 一、三、五 · 整段期間安排 3 天')
+    expect(editor.get_by_role('status')).to_have_text('每週 一、三、五・到 11/4 共 3 次')
     for label in ('每週', '星期一', '星期三', '星期五'):
         expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', 'true')
     for label in ('每月', '星期二', '星期四', '星期六', '星期日', '平日', '每天'):
@@ -226,7 +226,7 @@ def test_registered_whitelist_extends_repeat_schedule(whitelist_base, page, cycl
         assert_day(initial_dates[0], '●', 'true')
     else:
         expect(editor.get_by_text('新增期間沒有自動安排，新日期請自己點選。', exact=True)).to_be_visible()
-        expect(editor.get_by_role('status')).to_have_text('目前依已存日期安排 · 整段期間安排 1 天')
+        expect(editor.get_by_role('status')).to_have_text('目前依已存日期安排・到 11/30 共 1 次')
         for label, pressed in [('每月', 'true'), ('固定日期', 'false'), ('第 N 個週幾', 'false')]:
             expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', pressed)
         assert_day(initial_dates[0], '●', 'true')

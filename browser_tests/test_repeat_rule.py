@@ -21,8 +21,8 @@ def mount_editor(page, mode, start, end, saved=None):
       <link rel="stylesheet" href="/static/styles.css">
       <link rel="stylesheet" href="/static/goals.css?v=20261206g">
       <script src="/static/schedule-model.js" defer></script>
-      <script src="/static/repeat-rule.js?v=20261206h" defer></script>
-      <script src="/static/goals.js?v=20261206i" defer></script>
+      <script src="/static/repeat-rule.js?v=20261207" defer></script>
+      <script src="/static/goals.js?v=20261207" defer></script>
       </head><body><main class="card"><div id="fixture"></div></main></body></html>
     '''))
     page.goto(fixture)
@@ -77,7 +77,7 @@ def test_repeat_editor_months_and_manual_overrides(page):
     capture(page, 'weekday-shortcuts')
     for name, other in (('每天', '平日'), ('平日', '每天')):
         button(name).click()
-        expect(summary).to_contain_text(name + ' ·')
+        expect(summary).to_contain_text(name + '・')
         expect(button(name)).to_have_attribute('aria-pressed', 'true')
         expect(button(name)).to_have_css('background-color', 'rgb(32, 75, 64)')
         expect(button(name)).to_have_css('color', 'rgb(255, 255, 255)')
@@ -115,10 +115,10 @@ def test_repeat_editor_months_and_manual_overrides(page):
     expect(button('2027-01-01')).to_have_attribute('aria-pressed', 'true')
     button('31 號').click()
     expect(button('2027-01-31')).to_have_attribute('aria-pressed', 'true')
-    expect(summary).to_have_text('每月 31 號 · 整段期間安排 3 天')
+    expect(summary).to_have_text('每月 31 號・到 5/31 共 3 次')
     button('下一個月').click()
     expect(editor.locator('.gj-month-title b')).to_have_text('2027 年 02 月')
-    expect(editor.get_by_text('這個月沒有 31 號，不會安排；想每月都有，請改選「最後一天」。')).to_be_visible()
+    expect(editor.get_by_text('這個月沒有 31 號，已略過。')).to_be_visible()
     expect(editor.locator('.gj-day[aria-pressed=true]')).to_have_count(0)
     capture(page, 'monthly-31-february', scroll_to_summary=True)
     button('下一個月').click()
@@ -127,13 +127,19 @@ def test_repeat_editor_months_and_manual_overrides(page):
     expect(editor.locator('.gj-day[aria-pressed=true]')).to_have_count(0)
     capture(page, 'monthly-31-april', scroll_to_summary=True)
     button('最後一天').click()
-    expect(summary).to_have_text('每月最後一天 · 整段期間安排 5 天')
+    for name in ('31 號', '最後一天'):
+        expect(button(name)).to_have_attribute('aria-pressed', 'true')
+        expect(button(name)).to_have_css('background-color', 'rgb(32, 75, 64)')
+        expect(button(name)).to_have_css('color', 'rgb(255, 255, 255)')
+        assert button(name).evaluate("el => getComputedStyle(el, '::before').content.includes('✓')")
+    expect(editor.get_by_role('heading', name='實際安排預覽')).to_be_visible()
+    expect(summary).to_have_text('每月 31 號、最後一天・到 5/31 共 5 次')
     expect(button('2027-04-30')).to_have_attribute('aria-pressed', 'true')
     capture(page, 'monthly-last-day', scroll_to_summary=True)
     button('下一個月').click()
     button('第 N 個週幾').click()
     button('第 2 個').click()
-    expect(summary).to_have_text('每月最後一天 · 整段期間安排 5 天')
+    expect(summary).to_have_text('每月 31 號、最後一天・到 5/31 共 5 次')
     assert editor.locator('.gj-ordinals button').evaluate_all('''buttons => {
       const top = buttons[0].getBoundingClientRect().top;
       return buttons.length === 5 && buttons.every(button =>
@@ -141,7 +147,7 @@ def test_repeat_editor_months_and_manual_overrides(page):
         getComputedStyle(button).whiteSpace === 'nowrap' && button.scrollWidth <= button.clientWidth);
     }''')
     button('星期日').click()
-    expect(summary).to_have_text('每月第 2 個 週日 · 整段期間安排 5 天')
+    expect(summary).to_have_text('每月第 2 個週日・到 5/31 共 5 次')
     expect(button('2027-05-09')).to_have_attribute('aria-pressed', 'true')
     capture(page, 'monthly-second-sunday-may')
     button('清除安排').click()
@@ -151,7 +157,7 @@ def test_repeat_editor_months_and_manual_overrides(page):
     expect(button('2027-05-09')).to_have_attribute('aria-pressed', 'true')
     button('清除安排').click()
     button('確定').click()
-    expect(summary).to_contain_text('整段期間安排 0 天')
+    expect(summary).to_contain_text('到 5/31 共 0 次')
 
 
 def test_repeat_editor_reuses_same_controls_for_rest_days(page):
@@ -161,7 +167,7 @@ def test_repeat_editor_reuses_same_controls_for_rest_days(page):
     editor.get_by_role('button', name='第 N 個週幾').click()
     editor.get_by_role('button', name='最後一個', exact=True).click()
     editor.get_by_role('button', name='星期日').click()
-    expect(editor.get_by_role('status')).to_have_text('每月最後一個 週日 · 整段期間休息 1 天')
+    expect(editor.get_by_role('status')).to_have_text('每月最後一個週日・到 5/31 共 1 次休息')
     expect(editor.get_by_role('button', name='2027-05-30')).to_have_attribute('aria-pressed', 'true')
     expect(editor.locator('.gj-legend')).to_contain_text('● 休息　○ 非休息　+ 額外加入　✕ 手動排除')
     expect(editor.get_by_role('button', name='2027-05-30')).to_have_attribute('aria-description', '休息')
@@ -170,7 +176,7 @@ def test_repeat_editor_reuses_same_controls_for_rest_days(page):
     editor.get_by_role('button', name='清除休息日').click()
     expect(editor.get_by_role('alert')).to_contain_text('這會清空這段休息日安排')
     editor.get_by_role('button', name='確定', exact=True).click()
-    expect(editor.get_by_role('status')).to_contain_text('整段期間休息 0 天')
+    expect(editor.get_by_role('status')).to_contain_text('到 5/31 共 0 次休息')
 
 
 @pytest.mark.parametrize('edit_dates', [False, True], ids=['defaults', 'accordion'])
@@ -218,7 +224,7 @@ def test_onboarding_daily_summary_and_mobile_actions(page, edit_dates):
           });
         }""")
         expect(calendars.get_by_role('button', name='每天', exact=True)).to_have_attribute('aria-pressed', 'true')
-        expect(calendars.get_by_role('status')).to_contain_text('每天 ·')
+        expect(calendars.get_by_role('status')).to_contain_text('每天・')
         summaries.nth(1).click()
         expect(calendars).to_have_count(0)
         summaries.nth(0).click()
@@ -295,12 +301,12 @@ def test_saved_dates_preserved_until_rule_selection_or_confirmation(page):
     summary = editor.get_by_role('status')
     for label in ('每週', '每月'):
         expect(button(label)).to_have_attribute('aria-pressed', 'false')
-    expect(summary).to_have_text('目前依已存日期安排 · 整段期間安排 1 天')
+    expect(summary).to_have_text('目前依已存日期安排・到 5/10 共 1 次')
     button('每月').click()
     button('第 N 個週幾').click()
     button('第 2 個').click()
     button('固定日期').click()
-    expect(summary).to_have_text('目前依已存日期安排 · 整段期間安排 1 天')
+    expect(summary).to_have_text('目前依已存日期安排・到 5/10 共 1 次')
     expect(button('2027-05-03')).to_have_attribute('aria-pressed', 'true')
     button('每週').click()
     for name in ('平日', '每天', '星期一'):
@@ -319,7 +325,7 @@ def test_saved_dates_preserved_until_rule_selection_or_confirmation(page):
     expect(button('2027-05-09').locator('small')).to_have_text('+')
     button('星期日').click()
     expect(button('2027-05-09').locator('small')).to_have_text('●')
-    expect(summary).to_have_text('每月第 2 個 週日 · 整段期間安排 1 天')
+    expect(summary).to_have_text('每月第 2 個週日・到 5/10 共 1 次')
 
 
 def extend_period(page, deadline):
@@ -335,7 +341,7 @@ def test_repeat_editor_extension_fills_weekly_dates(page):
     extend_period(page, '2027-05-10')
     for label in ('每週', '星期一'):
         expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', 'true')
-    expect(editor.get_by_role('status')).to_have_text('每週 一 · 整段期間安排 2 天')
+    expect(editor.get_by_role('status')).to_have_text('每週 一・到 5/10 共 2 次')
     added = editor.get_by_role('button', name='2027-05-10', exact=True)
     expect(added).to_have_attribute('aria-pressed', 'true')
     expect(added.locator('small')).to_have_text('●')
@@ -356,7 +362,7 @@ def test_repeat_editor_extension_prompts_for_monthly_dates(page):
                           {'dates': ['2027-04-30'], 'cycle': 'month', 'weekdays': []})
     extend_period(page, '2027-05-31')
     expect(editor.get_by_text('新增期間沒有自動安排，新日期請自己點選。', exact=True)).to_be_visible()
-    expect(editor.get_by_role('status')).to_have_text('目前依已存日期安排 · 整段期間安排 1 天')
+    expect(editor.get_by_role('status')).to_have_text('目前依已存日期安排・到 5/31 共 1 次')
     for label, pressed in [('每月', 'true'), ('固定日期', 'false'), ('第 N 個週幾', 'false')]:
         expect(editor.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', pressed)
     editor.get_by_role('button', name='下一個月', exact=True).click()
@@ -415,7 +421,7 @@ def test_reopen_and_save_goal_preserves_monthly_manual_dates(page, entry):
         for i, title in enumerate(('整理', '分享'), start=1):
             page.locator(f'#action-title-{i}').fill(title)
             page.get_by_role('button', name='平日', exact=True).click()
-            expect(page.locator('.gj-schedule-summary')).to_contain_text('平日 ·')
+            expect(page.locator('.gj-schedule-summary')).to_contain_text('平日・')
             page.get_by_role('button', name='下一步').click()
         page.get_by_role('button', name='確認設定，建立目標蛋').click()
     expect(page.locator('[data-birth]')).to_be_visible()

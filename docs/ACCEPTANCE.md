@@ -1,5 +1,10 @@
 # TDD 與實際驗收紀錄
 
+## 2026-12-07 每月複選 1207a
+
+- `export LIFEWORLD_NODE=$(which node); for f in tests/frontend_*.cjs; do "$LIFEWORLD_NODE" "$f"; done` 執行 10 份前端測試，146 passed／0 failed／0 skipped。`frontend_repeat_rule.cjs` 共 33 passed，涵蓋每月固定日、月底、順位與星期的複選及取消、小月略過、預覽摘要、舊草稿相容和既有排程回歸。
+- `git diff --check` 通過。6 份相關 Python 測試檔通過 AST 語法檢查。pytest 收集為環境 ERROR，缺少 pytest，安裝依賴時 PyPI DNS 解析失敗。Chromium、390×844 截圖、白名單走查及 SQLite 全套為 NOT RUN，由 Boyi 外部驗收。[重複規則規格](REPEAT_RULE_SPEC.md)
+
 ## 2026-12-06 LWP-26 1206g
 
 - 以 `export LIFEWORLD_NODE=$(which node); for f in tests/frontend_*.cjs; do "$LIFEWORLD_NODE" "$f"; done` 執行 10 份前端測試，142 passed／0 failed／0 skipped。涵蓋每週延長與補齊、原期間例外、過去日期、連續延長、每月／舊資料提示，以及調整未來安排直接保存。紀錄於 `/workspace/lw-candidate-notes/node-all-frontend-1206g.log`。

@@ -236,14 +236,14 @@ def test_month_week_repeat_changes_schedule_and_keeps_real_calendar(page):
     page.get_by_role('button', name='下一步').click()
     expect(page.get_by_role('button', name='每週', exact=True)).to_have_attribute('aria-pressed', 'true')
     page.get_by_role('button', name='每天', exact=True).click()
-    expect(page.locator('.gj-schedule-summary')).to_contain_text('安排 66 天')
+    expect(page.locator('.gj-schedule-summary')).to_contain_text('共 66 次')
     page.get_by_role('button', name='每月', exact=True).click()
     page.get_by_role('button', name='最後一天', exact=True).click()
     expect(page.locator('.gj-schedule-summary')).to_contain_text('每月最後一天')
     assert page.locator('.gj-day').count() in (28, 29, 30, 31)
     expect(page.locator('.gj-day[aria-pressed=true]')).to_have_count(1)
     page.get_by_role('button', name='每週', exact=True).click()
-    expect(page.locator('.gj-schedule-summary')).to_contain_text('安排 66 天')
+    expect(page.locator('.gj-schedule-summary')).to_contain_text('共 66 次')
     expect(page.locator('.gj-calendar')).to_contain_text('安排不代表已完成')
 
 

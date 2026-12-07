@@ -14,10 +14,13 @@ const RepeatRule = (() => {
     if (!rule) return false;
     if (rule.kind === 'week') return rule.weekdays.includes(weekday(value));
     const date = Number(value.slice(-2));
-    if (rule.kind === 'date') return date === (rule.date === 'last' ? monthLength(value) : rule.date);
-    if (rule.weekday !== weekday(value)) return false;
-    // 同一週幾相隔七天；再往後一週跨月，即為最後一個。
-    return rule.ordinal === 'last' ? date + 7 > monthLength(value) : Math.ceil(date / 7) === rule.ordinal;
+    if (rule.kind === 'date') {
+      return rule.dates.includes(date) || (rule.dates.includes('last') && date === monthLength(value));
+    }
+    if (rule.kind !== 'ordinal' || !rule.weekdays.includes(weekday(value))) return false;
+    // 順位與星期各自複選。再往後一週跨月，即為該星期的最後一個。
+    return rule.ordinals.includes(Math.ceil(date / 7)) ||
+      (rule.ordinals.includes('last') && date + 7 > monthLength(value));
   }
 
   function expand(rule, start, end, overrides = {}) {

@@ -115,6 +115,18 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     return {rule, baseRule:rule, weekly:weekdays, savedDates:null, overrides:{}};
   }
 
+  function upgradeDraftRule(rule) {
+    // 舊版瀏覽器草稿可含單值月規則，轉換選項而不重算已存日期。
+    if (rule?.kind === 'date' && !rule.dates) {
+      return {kind:'date', dates:rule.date == null ? [] : [rule.date]};
+    }
+    if (rule?.kind === 'ordinal' && !rule.ordinals) {
+      return {kind:'ordinal', ordinals:rule.ordinal == null ? [] : [rule.ordinal],
+        weekdays:rule.weekday == null ? [] : [rule.weekday]};
+    }
+    return rule;
+  }
+
   function editorFor(a, start, end, preserveDates = false) {
     // 一般重開還原已存安排。延長與補齊由期限變更處理器決定新期間。
     const forceSaved = preserveDates || Boolean(a.repeatEditor?.end && a.repeatEditor.end !== end);
@@ -131,6 +143,8 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
         a.repeatEditor = {rule, baseRule:null, weekly:[], savedDates:saved.dates, overrides:{}};
       }
     }
+    a.repeatEditor.rule = upgradeDraftRule(a.repeatEditor.rule);
+    a.repeatEditor.baseRule = upgradeDraftRule(a.repeatEditor.baseRule);
     a.repeatEditor.end = end;
     return a.repeatEditor;
   }
@@ -168,10 +182,16 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       return rule.weekdays.length ? (compact ? '每週' : '每週 ') + rule.weekdays.map(i => repeatNames[i]).join('、') : '每週：請選星期幾';
     }
     if (rule.kind === 'date') {
-      return rule.date === 'last' ? '每月最後一天' : `每月 ${rule.date} 號`;
+      const numbered = rule.dates.filter(value => value !== 'last');
+      const last = rule.dates.includes('last');
+      if (!numbered.length) return last ? '每月最後一天' : '每月：請選固定日期';
+      return `每月 ${numbered.join('、')} 號${last ? '、最後一天' : ''}`;
     }
-    const position = rule.ordinal === 'last' ? '最後一個' : `第 ${rule.ordinal} 個`;
-    return `每月${position} 週${repeatNames[rule.weekday]}`;
+    const numbered = rule.ordinals.filter(value => value !== 'last');
+    const positions = numbered.length ? [`第 ${numbered.join('、')} 個`] : [];
+    if (rule.ordinals.includes('last')) positions.push('最後一個');
+    const weekdays = rule.weekdays.map(i => '週' + repeatNames[i]).join('、');
+    return `每月${positions.join('、')}${weekdays}`;
   }
 
   function repeatRhythm(a) {
@@ -211,13 +231,13 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     const kinds = `<div class="button-row gj-repeat-kinds" role="group" aria-label="每月規則">${choice('month-date', '固定日期', rule.kind === 'date', 'date')}${choice('month-ordinal', '第 N 個週幾', rule.kind === 'ordinal', 'ordinal')}</div>`;
     if (rule.kind === 'date') {
       return kinds + `<div class="gj-weekdays" role="group" aria-label="每月幾號">${Array.from({length:31}, (_, i) =>
-        choice('fixed-date', i + 1, rule.date === i + 1, i + 1, `${i + 1} 號`)).join('')}
-        ${choice('fixed-date', '最後一天', rule.date === 'last', 'last')}</div>`;
+        choice('fixed-date', i + 1, rule.dates.includes(i + 1), i + 1, `${i + 1} 號`)).join('')}
+        ${choice('fixed-date', '最後一天', rule.dates.includes('last'), 'last')}</div>`;
     }
     if (rule.kind !== 'ordinal') return kinds;
     return kinds + `<div class="gj-ordinals" role="group" aria-label="第幾個">${[1,2,3,4,'last'].map(value =>
-      choice('ordinal', value === 'last' ? '最後一個' : `第 ${value} 個`, rule.ordinal === value, value)).join('')}</div>` +
-      weekdays('ordinal-weekday', i => rule.weekday === i);
+      choice('ordinal', value === 'last' ? '最後一個' : `第 ${value} 個`, rule.ordinals.includes(value), value)).join('')}</div>` +
+      weekdays('ordinal-weekday', i => rule.weekdays.includes(i));
   }
 
   function calendar(a, index, start, end, context = 'wizard', mode = 'schedule') {
@@ -242,7 +262,8 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       return `<button type="button" class="gj-day ${selected?'selected':''} ${override === false?'gj-excluded':''} ${override === true?'gj-added':''}" data-gj="toggle-day" ${attrs} data-date="${value}" aria-label="${value}" aria-description="${detail}" aria-pressed="${selected}" ${available?'':'disabled'}><span>${Number(value.slice(-2))}</span><small aria-hidden="true">${marker}</small></button>`;
     }).join('');
     const monthly = ['month', 'date', 'ordinal'].includes(rule.kind);
-    const missingDate = baseRule?.kind === 'date' && Number.isInteger(baseRule.date) && baseRule.date > length;
+    const missingDates = baseRule?.kind === 'date' ? baseRule.dates.filter(value => value > length) : [];
+    const endLabel = `${Number(end.slice(5, 7))}/${Number(end.slice(-2))}`;
     const count = a.dates.filter(value => value <= end && (context === 'review' || value >= start)).length;
     const confirmation = pending ? `<div class="callout gj-calendar-confirmation" role="group" aria-label="確認變更安排">
       <p role="alert">${pending.action === 'clear' ?
@@ -259,9 +280,10 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       </div>
       ${repeatChoices(rule, attrs)}
       ${confirmation}
-      <p class="gj-schedule-summary" role="status">${repeatSummary(baseRule)} · <span class="gj-period-count">整段期間${mode === 'rest' ? '休息' : '安排'} ${count} 天</span></p>
+      <p class="gj-schedule-summary" role="status">${repeatSummary(baseRule)}・<span class="gj-period-count">到 ${endLabel} 共 ${count} 次${mode === 'rest' ? '休息' : ''}</span></p>
       ${needsManualDates && !baseRule ? '<p class="callout">新增期間沒有自動安排，新日期請自己點選。</p>' : ''}
-      ${missingDate ? `<p class="gj-month-note">這個月沒有 ${baseRule.date} 號，不會安排；想每月都有，請改選「最後一天」。</p>` : ''}
+      <h4 class="small">實際安排預覽</h4>
+      ${missingDates.length ? `<p class="gj-month-note">這個月沒有 ${missingDates.join('、')} 號，已略過。</p>` : ''}
       <div class="gj-month-title">
         <button type="button" class="text-button" data-gj="previous-period" ${attrs} aria-label="上一個月" ${first<=start?'disabled':''}>←</button>
         <b tabindex="-1">${month.replace('-', ' 年 ')} 月</b>
@@ -309,7 +331,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       const selectingWeek = requested === 'cycle-week' &&
         (savedDates !== null || baseRule?.kind === 'week' || !rule.weekdays.length);
       if (selectingWeek || ['cycle-month', 'month-date', 'month-ordinal'].includes(requested) ||
-          (rule.kind === 'ordinal' && (rule.ordinal == null || rule.weekday == null))) return;
+          (rule.kind === 'ordinal' && (!rule.ordinals.length || !rule.weekdays.length))) return;
 
       baseRule = rule;
       savedDates = null;
@@ -330,16 +352,23 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     a.dates = [...past, ...future];
   }
 
+  function toggleMonthlyChoice(values, value) {
+    // 按照選項順序呈現摘要，月底與末次排在數字後面。
+    return values.includes(value) ? values.filter(selected => selected !== value) :
+      [...values, value].sort((first, second) =>
+        (first === 'last' ? Infinity : first) - (second === 'last' ? Infinity : second));
+  }
+
   function ruleAfterAction(action, raw, rule, weekly) {
     const value = raw === 'last' ? raw : Number(raw);
     switch (action) {
       case 'cycle-week': return rule.kind === 'week' ? null : {kind:'week', weekdays:weekly};
-      case 'cycle-month': return ['month', 'date', 'ordinal'].includes(rule.kind) ? null : {kind:'date', date:null};
-      case 'month-date': return rule.kind === 'date' ? null : {kind:'date', date:null};
-      case 'month-ordinal': return rule.kind === 'ordinal' ? null : {kind:'ordinal', ordinal:null, weekday:null};
-      case 'fixed-date': return {kind:'date', date:value};
-      case 'ordinal': return {...rule, ordinal:value};
-      case 'ordinal-weekday': return {...rule, weekday:value};
+      case 'cycle-month': return ['month', 'date', 'ordinal'].includes(rule.kind) ? null : {kind:'date', dates:[]};
+      case 'month-date': return rule.kind === 'date' ? null : {kind:'date', dates:[]};
+      case 'month-ordinal': return rule.kind === 'ordinal' ? null : {kind:'ordinal', ordinals:[], weekdays:[]};
+      case 'fixed-date': return {...rule, dates:toggleMonthlyChoice(rule.dates, value)};
+      case 'ordinal': return {...rule, ordinals:toggleMonthlyChoice(rule.ordinals, value)};
+      case 'ordinal-weekday': return {...rule, weekdays:toggleMonthlyChoice(rule.weekdays, value)};
       case 'clear': return {kind:'week', weekdays:[]};
       case 'daily':
       case 'weekdays': return {kind:'week', weekdays:[...weeklyShortcuts.find(preset => preset.action === action).days]};
