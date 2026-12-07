@@ -30,7 +30,7 @@ def test_deadline_presets_with_old_goals_asset_cached(page):
     page.route(BASE + '/static/goals.js?v=20261203', cached_goals)
     with (
         page.expect_request(re.compile(r'/static/goals\.css\?v=20261206g$')),
-        page.expect_request(re.compile(r'/static/goals\.js\?v=20261207$')),
+        page.expect_request(re.compile(r'/static/goals\.js\?v=20261207a$')),
         page.expect_request(re.compile(r'/static/repeat-rule\.js\?v=20261207$')),
         page.expect_request(re.compile(r'/static/onboarding\.js\?v=20261206g$')),
     ):

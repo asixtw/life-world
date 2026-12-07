@@ -187,6 +187,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       if (!numbered.length) return last ? '每月最後一天' : '每月：請選固定日期';
       return `每月 ${numbered.join('、')} 號${last ? '、最後一天' : ''}`;
     }
+    if (!rule.ordinals.length || !rule.weekdays.length) return '每月：請選第幾個與星期';
     const numbered = rule.ordinals.filter(value => value !== 'last');
     const positions = numbered.length ? [`第 ${numbered.join('、')} 個`] : [];
     if (rule.ordinals.includes('last')) positions.push('最後一個');
@@ -263,6 +264,8 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
     }).join('');
     const monthly = ['month', 'date', 'ordinal'].includes(rule.kind);
     const missingDates = baseRule?.kind === 'date' ? baseRule.dates.filter(value => value > length) : [];
+    // 摘要跟著目前選項，實際安排仍沿用已套用的規則直到選齊。
+    const summaryRule = ['month', 'unset'].includes(rule.kind) ? baseRule : rule;
     const endLabel = `${Number(end.slice(5, 7))}/${Number(end.slice(-2))}`;
     const count = a.dates.filter(value => value <= end && (context === 'review' || value >= start)).length;
     const confirmation = pending ? `<div class="callout gj-calendar-confirmation" role="group" aria-label="確認變更安排">
@@ -280,7 +283,7 @@ const GoalsUI = (() => { // 將建立草稿與回顧編輯狀態集中管理。
       </div>
       ${repeatChoices(rule, attrs)}
       ${confirmation}
-      <p class="gj-schedule-summary" role="status">${repeatSummary(baseRule)}・<span class="gj-period-count">到 ${endLabel} 共 ${count} 次${mode === 'rest' ? '休息' : ''}</span></p>
+      <p class="gj-schedule-summary" role="status">${repeatSummary(summaryRule)}・<span class="gj-period-count">到 ${endLabel} 共 ${count} 次${mode === 'rest' ? '休息' : ''}</span></p>
       ${needsManualDates && !baseRule ? '<p class="callout">新增期間沒有自動安排，新日期請自己點選。</p>' : ''}
       <h4 class="small">實際安排預覽</h4>
       ${missingDates.length ? `<p class="gj-month-note">這個月沒有 ${missingDates.join('、')} 號，已略過。</p>` : ''}

@@ -22,7 +22,7 @@ def mount_editor(page, mode, start, end, saved=None):
       <link rel="stylesheet" href="/static/goals.css?v=20261206g">
       <script src="/static/schedule-model.js" defer></script>
       <script src="/static/repeat-rule.js?v=20261207" defer></script>
-      <script src="/static/goals.js?v=20261207" defer></script>
+      <script src="/static/goals.js?v=20261207a" defer></script>
       </head><body><main class="card"><div id="fixture"></div></main></body></html>
     '''))
     page.goto(fixture)
@@ -306,7 +306,7 @@ def test_saved_dates_preserved_until_rule_selection_or_confirmation(page):
     button('第 N 個週幾').click()
     button('第 2 個').click()
     button('固定日期').click()
-    expect(summary).to_have_text('目前依已存日期安排・到 5/10 共 1 次')
+    expect(summary).to_have_text('每月：請選固定日期・到 5/10 共 1 次')
     expect(button('2027-05-03')).to_have_attribute('aria-pressed', 'true')
     button('每週').click()
     for name in ('平日', '每天', '星期一'):

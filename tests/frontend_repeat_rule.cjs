@@ -125,6 +125,29 @@ test('每週星期複選與取消，摘要使用安排迄日與次數', () => {
   assert.equal(habit.dates.length, 6);
 });
 
+test('切到每月尚未選齊時，摘要提示目前子規則並保留日期', () => {
+  const {calendar, changeCalendar, weeklyEditor} = loadEditor();
+  const start = '2027-11-01', end = '2027-11-30';
+  const habit = {cycle:'week', weekdays:[], dates:[], repeatEditor:weeklyEditor([])};
+  const click = (gj, day) => changeCalendar({dataset:{gj, day}}, habit, start, end);
+  const summary = () => calendar(habit, 0, start, end).match(/role="status">([^<]+)<span class="gj-period-count">([^<]+)/).slice(1);
+
+  click('cycle-month');
+  assert.deepEqual(summary(), ['每月：請選固定日期・', '到 11/30 共 0 次']);
+  click('fixed-date', '1');
+  click('fixed-date', '15');
+  assert.deepEqual(summary(), ['每月 1、15 號・', '到 11/30 共 2 次']);
+
+  click('month-ordinal');
+  click('ordinal', '2');
+  assert.deepEqual(summary(), ['每月：請選第幾個與星期・', '到 11/30 共 2 次']);
+  assert.deepEqual(Array.from(habit.dates), ['2027-11-01', '2027-11-15']);
+
+  click('cycle-week');
+  assert.deepEqual(summary(), ['每週：請選星期幾・', '到 11/30 共 2 次']);
+  assert.deepEqual(Array.from(habit.dates), ['2027-11-01', '2027-11-15']);
+});
+
 test('每月固定日複選、取消、小月略過與預覽摘要', () => {
   const {calendar, changeCalendar, weeklyEditor} = loadEditor();
   const start = '2027-02-01', end = '2027-02-28';
@@ -297,7 +320,7 @@ test('只有已存日期的舊資料，套用週快捷與星期須確認並清�
   const click = (gj, attrs = {}) => changeCalendar({dataset:{gj, ...attrs}}, habit, start, end);
   assert.doesNotMatch(draw(), /data-gj="cycle-week"[^>]*aria-pressed="true"/);
   click('cycle-month');
-  assert.match(draw(), /目前依已存日期安排・<span class="gj-period-count">到 5\/10 共 1 次/);
+  assert.match(draw(), /每月：請選固定日期・<span class="gj-period-count">到 5\/10 共 1 次/);
   click('cycle-week');
   click('weekdays');
   assert.match(draw(), /會重算今天起的安排，原例外不保留/);
