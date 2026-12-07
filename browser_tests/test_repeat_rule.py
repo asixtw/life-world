@@ -111,7 +111,7 @@ def test_repeat_editor_months_and_manual_overrides(page):
     expect(button('2027-01-02')).to_have_attribute('aria-pressed', 'false')
 
     button('每月').click()
-    expect(summary).to_contain_text('每週 一、三、五')
+    expect(summary).to_have_text('每月：請選固定日期・到 5/31 共 65 次')
     expect(button('2027-01-01')).to_have_attribute('aria-pressed', 'true')
     button('31 號').click()
     expect(button('2027-01-31')).to_have_attribute('aria-pressed', 'true')
@@ -139,7 +139,7 @@ def test_repeat_editor_months_and_manual_overrides(page):
     button('下一個月').click()
     button('第 N 個週幾').click()
     button('第 2 個').click()
-    expect(summary).to_have_text('每月 31 號、最後一天・到 5/31 共 5 次')
+    expect(summary).to_have_text('每月：請選第幾個與星期・到 5/31 共 5 次')
     assert editor.locator('.gj-ordinals button').evaluate_all('''buttons => {
       const top = buttons[0].getBoundingClientRect().top;
       return buttons.length === 5 && buttons.every(button =>
